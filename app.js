@@ -231,7 +231,11 @@
   // ------------------------------------------------------------ ÖZET
   async function viewOzet(v) {
     const t = today(), ws = ymd(S.weekStart = monday(new Date())), we = ymd(addDays(S.weekStart, 6));
-    const [pr, week, att] = await Promise.all([presence(), tasksBetween(ws, we), attemptsSince(new Date(Date.now() - 7 * 864e5).toISOString())]);
+    const [pr, week, att, ctl, claims, reports, exams] = await Promise.all([presence(), tasksBetween(ws, we), attemptsSince(new Date(Date.now() - 7 * 864e5).toISOString()),
+      rest(`controls?select=reward_goal_tasks,reward_text&student_id=eq.${sid()}`).then((r) => r[0] || {}).catch(() => ({})),
+      rest(`reward_claims?select=week_start&student_id=eq.${sid()}&week_start=eq.${ws}`).catch(() => []),
+      rest(`question_reports?select=id,question_id,note,created_at&student_id=eq.${sid()}&resolved=eq.false&order=created_at.desc`).catch(() => []),
+      rest(`school_exams?select=id,exam_date,title&student_id=eq.${sid()}&exam_date=gte.${t}&order=exam_date&limit=3`).catch(() => [])]);
     const todays = week.filter((x) => x.due_date === t);
     const doneW = week.filter((x) => x.p?.status === "bitti").length;
     const usedToday = pr && pr.usage_day === t ? mins(pr.used_sec_today) : 0;
@@ -254,6 +258,18 @@
         <div class="card stat"><div class="muted small">Bu hafta</div><div class="big">${doneW} / ${week.length}</div><div class="bar"><i style="width:${week.length ? (doneW / week.length) * 100 : 0}%"></i></div></div>
         <div class="card stat"><div class="muted small">Bugünkü görev</div><div class="big">${todays.filter((x) => x.p?.status === "bitti").length} / ${todays.length}</div><div class="muted small">tamamlandı</div></div>
       </div>
+      ${ctl.reward_goal_tasks > 0 ? `<div class="card ${doneW >= ctl.reward_goal_tasks && !claims.length ? "warn" : ""}">
+        <div class="row"><b class="grow">🎁 ${esc(ctl.reward_text || "Haftalık ödül")}</b><span class="small">${Math.min(doneW, ctl.reward_goal_tasks)} / ${ctl.reward_goal_tasks}</span></div>
+        <div class="bar"><i class="ok" style="width:${Math.min(100, (doneW / ctl.reward_goal_tasks) * 100)}%"></i></div>
+        ${claims.length ? `<div class="small" style="margin-top:6px">✓ Bu haftanın ödülü verildi.</div>`
+          : doneW >= ctl.reward_goal_tasks ? `<div class="row" style="margin-top:8px"><span class="grow small">Hedefe ulaştı!</span><button class="btn primary" id="claim">Ödülü verdim</button></div>` : ""}</div>` : ""}
+      ${exams.length ? `<div class="card"><b>📅 Yaklaşan yazılılar</b>${exams.map((e) => `<div class="row small"><span class="grow">${esc(e.title)}</span><span>${esc(fmtShort(e.exam_date))}</span></div>`).join("")}</div>` : ""}
+      ${reports.length ? `<div class="card warn"><b>⚑ Bildirilen soru hataları (${reports.length})</b>${reports.map((r) => {
+        const q = S.data.questions?.[r.question_id];
+        return `<div class="rep"><div class="small muted">${esc(r.question_id)} · ${esc(ago(r.created_at))}${q ? ` · cevap anahtarı: <b>${q.d}</b>` : ""}</div>
+          ${q ? `<div class="small">${esc(q.s)}</div>` : ""}${r.note ? `<div class="small">💬 ${esc(r.note)}</div>` : ""}
+          <button class="link small" data-res="${r.id}">İncelendi ✓</button></div>`;
+      }).join("")}<p class="muted small">Hatalı soruyu Claude'a iletirsen düzeltilip yeni içerik yayınlanır.</p></div>` : ""}
       ${missed.length ? `<div class="card warn">⚠️ Bu hafta geçmiş günlerde tamamlanmamış <b>${missed.length}</b> görev var. <button class="link" id="gomiss">Programda gör</button></div>` : ""}
       <h2>Bugün · ${esc(fmtDay(t))}</h2>
       <div class="stack">${todays.length ? todays.map(taskRow).join("") : `<div class="card muted">Bugün için görev yok. <button class="link" id="goprog">Program ekle</button></div>`}</div>
@@ -264,6 +280,14 @@
       }).join("") : `<div class="card muted">Son 7 günde test çözülmemiş.</div>`}</div>
       <h2>Bildirimler</h2>
       <div class="card row"><div class="grow small">${notifState()}</div>${"Notification" in window && Notification.permission === "default" ? `<button class="btn" id="nperm">Aç</button>` : ""}</div>`;
+    v.querySelector("#claim")?.addEventListener("click", async () => {
+      await rest("reward_claims", { method: "POST", prefer: "return=minimal", body: { student_id: sid(), week_start: ws, approved_by: S.me.id } });
+      toast("Ödül onaylandı 🎁"); render();
+    });
+    v.querySelectorAll("[data-res]").forEach((b) => (b.onclick = async () => {
+      await rest(`question_reports?id=eq.${b.dataset.res}`, { method: "PATCH", prefer: "return=minimal", body: { resolved: true } });
+      render();
+    }));
     v.querySelector("#gomiss")?.addEventListener("click", () => { S.tab = "program"; render(); });
     v.querySelector("#goprog")?.addEventListener("click", () => { S.tab = "program"; render(); });
     v.querySelector("#nperm")?.addEventListener("click", async () => { if ((await Notification.requestPermission()) === "granted") await subscribePush(); render(); });
@@ -301,13 +325,15 @@
 
   async function viewWeek(box) {
     const ws = ymd(S.weekStart), we = ymd(addDays(S.weekStart, 6));
-    const tasks = await tasksBetween(ws, we);
+    const [tasks, exams] = await Promise.all([tasksBetween(ws, we),
+      rest(`school_exams?select=id,exam_date,title&student_id=eq.${sid()}&exam_date=gte.${ws}&exam_date=lte.${ymd(addDays(parseYmd(we), 14))}&order=exam_date`).catch(() => [])]);
     const school = schoolWeek(ws);
     box.innerHTML = `
       <div class="row nav"><button class="icon" id="pw">‹</button><div class="grow center-t"><b>${esc(fmtShort(ws))} – ${esc(fmtShort(we))}</b>
         <div class="muted small">${school.length ? `Okulun ${school[0].week}. haftası` : "Okul tatili / plan dışı"}</div></div><button class="icon" id="nw">›</button></div>
       ${school.length ? `<details class="card"><summary><b>Okulda bu hafta</b></summary>${school.map((s) => `<div class="small"><b>${esc(subjName(s.subject))}:</b> ${esc(s.topics.join(", "))} <span class="muted">${esc(s.codes.join(" "))}</span></div>`).join("")}</details>` : ""}
-      <div class="row gap"><button class="btn primary grow" id="auto">✨ Yıllık plandan oluştur</button><button class="btn" id="copy" title="Geçen haftayı kopyala">⧉</button></div>
+      <div class="row gap"><button class="btn primary grow" id="auto">✨ Yıllık plandan oluştur</button><button class="btn" id="exam" title="Okul yazılısı ekle">📅 Yazılı</button><button class="btn" id="copy" title="Geçen haftayı kopyala">⧉</button></div>
+      ${exams.length ? `<div class="card">${exams.map((e) => `<div class="row small"><b class="grow">📅 ${esc(e.title)}</b><span>${esc(fmtShort(e.exam_date))}</span><button class="link small" data-delx="${e.id}">sil</button></div>`).join("")}</div>` : ""}
       ${[0, 1, 2, 3, 4, 5, 6].map((i) => {
         const d = ymd(addDays(S.weekStart, i)), list = tasks.filter((t) => t.due_date === d);
         const mins_ = list.reduce((a, t) => a + t.duration_min, 0);
@@ -320,6 +346,11 @@
     box.querySelectorAll("[data-task]").forEach((el) => (el.onclick = () => editTask(tasks.find((t) => t.id === el.dataset.task))));
     box.querySelector("#auto").onclick = () => autoPlan(ws, tasks);
     box.querySelector("#copy").onclick = () => copyLastWeek(ws, tasks);
+    box.querySelector("#exam").onclick = () => editExam();
+    box.querySelectorAll("[data-delx]").forEach((b) => (b.onclick = async () => {
+      if (!confirm("Yazılı silinsin mi? (Oluşturulan tekrar görevleri kalır.)")) return;
+      await rest(`school_exams?id=eq.${b.dataset.delx}`, { method: "DELETE" }); render();
+    }));
   }
 
   async function viewMonth(box) {
@@ -407,6 +438,57 @@
     toast("Kopyalandı ✓"); render();
   }
 
+  // ------------------------------------------------------------ okul yazılısı
+  function editExam() {
+    const subjects = S.data.curricula.filter((c) => c.grade === S.student.grade);
+    const outs = (subj) => (subjects.find((c) => c.subject === subj)?.themes || []).map((th) => `<optgroup label="${esc(th.name)}">${th.outcomes.map((o) =>
+      `<option value="${o.code}">${S.data.ready[o.code] ? "✓ " : ""}${esc(o.code)} ${esc(o.title)}</option>`).join("")}</optgroup>`).join("");
+    $sheet.innerHTML = `<div class="sheet-bg"></div><div class="sheet-body">
+      <div class="row"><h2 class="grow">Okul yazılısı ekle</h2><button class="icon" data-x>✕</button></div>
+      <form id="xf">
+        <div class="grid2"><label>Tarih<input type="date" name="d" value="${ymd(addDays(new Date(), 7))}" required></label>
+          <label>Ders<select name="s">${subjects.map((c) => `<option value="${c.subject}">${esc(c.subject_name)}</option>`).join("")}</select></label></div>
+        <label>Başlık<input name="t" maxlength="120" placeholder="ör. Matematik 1. yazılı" required></label>
+        <label>Yazılı konuları (birden çok seçebilirsin)<select name="o" multiple size="8">${outs(subjects[0]?.subject)}</select></label>
+        <label class="sw"><input type="checkbox" name="plan" checked> Yazılıdan önceki günlere tekrar + test programı kur</label>
+        <p class="err" id="xe"></p>
+        <div class="row gap"><span class="grow"></span><button class="btn primary">Kaydet</button></div>
+      </form></div>`;
+    $sheet.className = "sheet";
+    const close = () => ($sheet.className = "sheet hidden");
+    $sheet.querySelector(".sheet-bg").onclick = close; $sheet.querySelector("[data-x]").onclick = close;
+    const f = $sheet.querySelector("#xf");
+    f.s.onchange = () => (f.o.innerHTML = outs(f.s.value));
+    f.onsubmit = async (ev) => {
+      ev.preventDefault();
+      const codes = [...f.o.selectedOptions].map((o) => o.value);
+      try {
+        await rest("school_exams", { method: "POST", prefer: "return=minimal", body: { student_id: sid(), exam_date: f.d.value, subject: f.s.value,
+          title: f.t.value.trim(), outcome_codes: codes, created_by: S.me.id } });
+        let n = 0;
+        if (f.plan.checked && codes.length) {
+          // Yazılıdan önceki 1..5. günlere dağıt: her konu için tekrar (içerik hazırsa test de)
+          const examDay = parseYmd(f.d.value);
+          const rows = [];
+          codes.forEach((code, i) => {
+            const day = addDays(examDay, -1 - (i % 5));
+            if (day < parseYmd(today())) return;
+            const r = S.data.ready[code];
+            rows.push({ due_date: ymd(day), kind: "tekrar", outcome_code: code, duration_min: 20, question_count: null });
+            if (r) rows.push({ due_date: ymd(day), kind: "test", outcome_code: code, duration_min: 15, question_count: Math.min(10, r.soru) });
+          });
+          for (const r of rows) {
+            const planId = await ensurePlan(r.due_date);
+            await rest("tasks", { method: "POST", prefer: "return=minimal", body: { ...r, plan_id: planId, student_id: sid(), subject: f.s.value,
+              slot_order: 70, note: `Yazılıya hazırlık: ${f.t.value.trim()}`, created_by: S.me.id } });
+            n++;
+          }
+        }
+        close(); toast(n ? `Yazılı ve ${n} hazırlık görevi eklendi ✓` : "Yazılı eklendi ✓"); render();
+      } catch (e) { $sheet.querySelector("#xe").textContent = e.message; }
+    };
+  }
+
   // ------------------------------------------------------------ görev düzenleme
   function editTask(t) {
     const isNew = !t.id;
@@ -464,10 +546,11 @@
   // ------------------------------------------------------------ RAPOR
   async function viewRapor(v) {
     const since = new Date(Date.now() - S.reportDays * 864e5);
-    const [att, tasks, sess] = await Promise.all([
+    const [att, tasks, sess, dens] = await Promise.all([
       attemptsSince(since.toISOString()),
       tasksBetween(ymd(since), today()),
       rest(`study_sessions?select=started_at,ended_at&student_id=eq.${sid()}&started_at=gte.${since.toISOString()}&limit=2000`),
+      rest(`deneme_results?select=taken_at,total_q,net,nets&student_id=eq.${sid()}&order=taken_at&limit=50`).catch(() => []),
     ]);
     // ders ve öğrenme çıktısı bazında
     const bySubj = {}, byOut = {};
@@ -505,6 +588,10 @@
         const p = Math.round((x.ok / x.n) * 100);
         return `<div><div class="row"><b class="grow">${esc(subjName(s))}</b><span class="small">${x.ok}/${x.n} · %${p}</span></div><div class="bar"><i class="${p >= 70 ? "ok" : p >= 50 ? "mid" : "bad"}" style="width:${p}%"></i></div></div>`;
       }).join("") : `<span class="muted">Bu dönemde soru çözülmemiş.</span>`}</div>
+      ${dens.length ? `<h2>📝 Deneme netleri</h2><div class="card">
+        <div class="bars">${dens.map((d) => { const pct = Math.max(0, (d.net / d.total_q) * 100);
+          return `<div class="bcol" title="${esc(fmtShort(d.taken_at.slice(0, 10)))}: ${d.net} net / ${d.total_q} soru"><i class="${pct >= 70 ? "ok" : pct >= 50 ? "mid" : "bad"}" style="height:${pct}%"></i><span>${(+d.net).toFixed(1)}</span></div>`; }).join("")}</div>
+        <p class="muted small">Sütun = net / soru sayısı. Son deneme: ${Object.entries(dens.at(-1).nets || {}).map(([k, x]) => `${esc(subjName(k))} ${x.net}`).join(" · ")}</p></div>` : ""}
       ${weak.length ? `<h2>⚠️ Zayıf konular</h2><div class="stack">${weak.map((o) => outRow(o, true)).join("")}</div>` : ""}
       <h2>Konu bazında</h2>
       <div class="stack">${outs.map((o) => outRow(o)).join("") || `<div class="card muted">Veri yok.</div>`}</div>`;
@@ -532,6 +619,10 @@
           <label>Bitiş saati<input type="time" name="allowed_until" value="${hm(c.allowed_until)}"></label></div>
         <label class="sw"><input type="checkbox" name="allow_free_study" ${c.allow_free_study ? "checked" : ""}> Program dışı konu açabilir (serbest çalışma)</label>
         <label class="sw"><input type="checkbox" name="show_answers" ${c.show_answers ? "checked" : ""}> Test sonunda çözümleri göster</label>
+        <label class="sw"><input type="checkbox" name="auto_review" ${c.auto_review !== false ? "checked" : ""}> Testte %60 altı → ertesi güne otomatik tekrar görevi</label>
+        <h2 style="margin:8px 0 0">🎁 Haftalık ödül</h2>
+        <div class="grid2"><label>Hedef (görev/hafta, 0 = kapalı)<input type="number" name="reward_goal_tasks" min="0" max="100" value="${c.reward_goal_tasks ?? 0}"></label>
+          <label>Ödül<input name="reward_text" maxlength="120" value="${esc(c.reward_text || "")}" placeholder="ör. +30 dk oyun"></label></div>
         <p class="muted small">Son değişiklik: ${esc(ago(c.updated_at))}. Bilgisayara en geç 2 dakikada ulaşır.</p>
         <button class="btn primary">Kaydet</button>
       </form>
@@ -545,7 +636,8 @@
       try {
         await rest(`controls?student_id=eq.${sid()}`, { method: "PATCH", prefer: "return=minimal", body: {
           daily_limit_min: +f.daily_limit_min.value, allowed_from: f.allowed_from.value, allowed_until: f.allowed_until.value,
-          allow_free_study: f.allow_free_study.checked, show_answers: f.show_answers.checked, updated_by: S.me.id } });
+          allow_free_study: f.allow_free_study.checked, show_answers: f.show_answers.checked, auto_review: f.auto_review.checked,
+          reward_goal_tasks: +f.reward_goal_tasks.value || 0, reward_text: f.reward_text.value.trim() || null, updated_by: S.me.id } });
         toast("Kaydedildi ✓");
       } catch (e) { toast(e.message, true); }
     };

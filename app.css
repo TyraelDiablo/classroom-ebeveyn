@@ -48,3 +48,6 @@ details summary{cursor:pointer}details[open] summary{margin-bottom:6px}
 .sheet-body{position:absolute;left:0;right:0;bottom:0;max-height:92vh;overflow:auto;background:var(--bg);border-radius:18px 18px 0 0;padding:16px 16px calc(20px + env(safe-area-inset-bottom));max-width:720px;margin:0 auto}
 .toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);background:#1f2328;color:#fff;padding:10px 16px;border-radius:10px;z-index:30;font-weight:600;max-width:90vw}
 .toast.bad{background:var(--bad)}.toast.hidden{display:none}
+.rep{border-top:1px solid #f3d7a8;padding:8px 0;margin-top:6px}
+.bcol i.ok{background:var(--ok)}.bcol i.mid{background:var(--mid)}.bcol i.bad{background:var(--bad)}
+select[multiple]{min-height:160px}
