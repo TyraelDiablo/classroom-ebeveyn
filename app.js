@@ -82,6 +82,8 @@
     try { S.session = JSON.parse(localStorage.getItem(LS)); } catch (_) {}
     S.seen = JSON.parse(localStorage.getItem("cr.parent.seen") || "null") || new Date().toISOString();
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+    const rec = recoveryFromHash();
+    if (rec) return renderNewPassword(rec);
     if (S.session) await loadMe().catch(() => logout());
     render();
     setInterval(checkEvents, 60_000);
@@ -125,12 +127,60 @@
           <p class="err" id="er"></p>
           <button class="btn primary wide">Giriş yap</button>
         </form>
+        <p class="center-t"><button class="link" id="fg">Şifremi unuttum</button></p>
       </div></div>`;
     document.getElementById("f").onsubmit = async (ev) => {
       ev.preventDefault();
       const f = new FormData(ev.target);
       try { await auth("password", { email: f.get("e").trim(), password: f.get("p") }); await loadMe(); render(); }
       catch (e) { document.getElementById("er").textContent = e.message; }
+    };
+    document.getElementById("fg").onclick = async () => {
+      const email = document.querySelector("input[name=e]").value.trim();
+      const er = document.getElementById("er");
+      if (!email) { er.textContent = "Önce e-posta adresini yaz."; return; }
+      const redirect = location.origin + location.pathname;
+      const r = await fetch(`${CFG.url}/auth/v1/recover?redirect_to=${encodeURIComponent(redirect)}`, {
+        method: "POST", headers: { apikey: CFG.anonKey, "Content-Type": "application/json" }, body: JSON.stringify({ email }),
+      });
+      if (r.ok) { er.style.color = "var(--ok)"; er.textContent = "Sıfırlama bağlantısı e-postana gönderildi. Gelen kutunu (ve spam klasörünü) kontrol et."; }
+      else { const j = await r.json().catch(() => ({})); er.textContent = j.msg || j.error_description || "Gönderilemedi, birkaç dakika sonra tekrar dene."; }
+    };
+  }
+
+  // E-postadaki sıfırlama bağlantısı: #access_token=...&type=recovery
+  function recoveryFromHash() {
+    const h = new URLSearchParams(location.hash.slice(1));
+    if (h.get("type") !== "recovery" || !h.get("access_token")) {
+      if (h.get("error_description")) toast(h.get("error_description").replace(/\+/g, " "), true);
+      return null;
+    }
+    history.replaceState(null, "", location.pathname);
+    return h.get("access_token");
+  }
+  function renderNewPassword(tok) {
+    $app.innerHTML = `
+      <div class="center"><div class="card login">
+        <h1>Yeni şifre</h1>
+        <form id="np">
+          <label>Yeni şifre (en az 8 karakter)<input name="p1" type="password" autocomplete="new-password" minlength="8" required></label>
+          <label>Yeni şifre (tekrar)<input name="p2" type="password" autocomplete="new-password" minlength="8" required></label>
+          <p class="err" id="er"></p>
+          <button class="btn primary wide">Şifreyi kaydet</button>
+        </form>
+      </div></div>`;
+    document.getElementById("np").onsubmit = async (ev) => {
+      ev.preventDefault();
+      const f = ev.target, er = document.getElementById("er");
+      if (f.p1.value !== f.p2.value) { er.textContent = "Şifreler aynı değil."; return; }
+      const r = await fetch(`${CFG.url}/auth/v1/user`, {
+        method: "PUT", headers: { apikey: CFG.anonKey, Authorization: `Bearer ${tok}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ password: f.p1.value }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { er.textContent = j.msg || j.error_description || "Kaydedilemedi."; return; }
+      toast("Şifre değişti ✓ Yeni şifrenle giriş yap.");
+      renderLogin();
     };
   }
 
