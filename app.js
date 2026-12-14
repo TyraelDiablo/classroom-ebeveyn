@@ -89,11 +89,29 @@
     setInterval(checkEvents, 60_000);
     document.addEventListener("visibilitychange", () => { if (!document.hidden) { checkEvents(); if (S.tab === "ozet") render(); } });
   }
+  // Sunucu taraflı Web Push aboneliği (panel kapalıyken de bildirim)
+  async function subscribePush() {
+    try {
+      if (!("serviceWorker" in navigator) || !("PushManager" in window) || Notification.permission !== "granted") return;
+      const reg = await navigator.serviceWorker.ready;
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) {
+        const { publicKey } = await (await fetch(`${CFG.url}/functions/v1/push`)).json();
+        const raw = Uint8Array.from(atob(publicKey.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(publicKey.length / 4) * 4, "=")), (c) => c.charCodeAt(0));
+        sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: raw });
+      }
+      const j = sub.toJSON();
+      await rest("push_subscriptions?on_conflict=endpoint", { method: "POST", prefer: "resolution=merge-duplicates,return=minimal",
+        body: { endpoint: j.endpoint, user_id: S.me.id, p256dh: j.keys.p256dh, auth: j.keys.auth } });
+    } catch (e) { console.warn("push aboneliği:", e); }
+  }
+
   async function loadMe() {
     const rows = await rest(`profiles?select=id,role,display_name,grade,family_id`);
     S.me = rows.find((r) => r.id === S.session.uid);
     if (!S.me || S.me.role !== "parent") { logout(); throw new Error("Bu panel yalnız ebeveyn hesapları içindir."); }
     S.student = rows.find((r) => r.role === "student") || null;
+    subscribePush();
   }
 
   // ------------------------------------------------------------ çatı
@@ -248,12 +266,12 @@
       <div class="card row"><div class="grow small">${notifState()}</div>${"Notification" in window && Notification.permission === "default" ? `<button class="btn" id="nperm">Aç</button>` : ""}</div>`;
     v.querySelector("#gomiss")?.addEventListener("click", () => { S.tab = "program"; render(); });
     v.querySelector("#goprog")?.addEventListener("click", () => { S.tab = "program"; render(); });
-    v.querySelector("#nperm")?.addEventListener("click", async () => { await Notification.requestPermission(); render(); });
+    v.querySelector("#nperm")?.addEventListener("click", async () => { if ((await Notification.requestPermission()) === "granted") await subscribePush(); render(); });
     v.querySelectorAll("[data-task]").forEach((el) => (el.onclick = () => editTask(week.find((x) => x.id === el.dataset.task))));
   }
   function notifState() {
     if (!("Notification" in window)) return "Bu tarayıcı bildirim desteklemiyor.";
-    if (Notification.permission === "granted") return "✓ Açık. Görev bitince ve test sonucu gelince bildirim gelir (uygulama arka planda açıkken).";
+    if (Notification.permission === "granted") return "✓ Açık. Görev bitince ve test sonucu gelince telefona bildirim gelir (uygulama kapalıyken de).";
     if (Notification.permission === "denied") return "Kapalı. Telefon ayarlarından bu uygulamaya bildirim izni verin.";
     return "Görev ve test bildirimleri için izin verin.";
   }
