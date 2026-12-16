@@ -70,3 +70,9 @@ svg.ic{width:1.1em;height:1.1em;vertical-align:-.18em;flex-shrink:0}
 .tabbtn span svg.ic{width:1.35rem;height:1.35rem}
 .icon svg.ic{width:1.15rem;height:1.15rem;vertical-align:middle}
 .icon.sm svg.ic{width:1rem;height:1rem}
+/* Faz A: canlı durum, tatil, küçük düğmeler */
+.card.live{display:flex;gap:12px;align-items:flex-start;border-left:4px solid var(--ok)}
+.card.live .dot{width:10px;height:10px;border-radius:50%;background:var(--ok);margin-top:7px;flex:none;animation:crpulse 1.6s infinite}
+@keyframes crpulse{0%{box-shadow:0 0 0 0 rgba(22,163,74,.5)}70%{box-shadow:0 0 0 8px rgba(22,163,74,0)}100%{box-shadow:0 0 0 0 rgba(22,163,74,0)}}
+.card.okbox{background:var(--ok-soft);border-color:transparent}
+.btn.sm{padding:6px 10px;font-size:.82rem}
