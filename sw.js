@@ -1,12 +1,12 @@
 // ClasssRoom ebeveyn – service worker: kabuk önbelleği + bildirim tıklaması
-const CACHE = "cr-parent-v4";
+const CACHE = "cr-parent-v6";
 const SHELL = ["./", "index.html", "app.css", "app.js", "config.js", "data.json", "manifest.webmanifest", "icon-192.png", "icon-512.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
 });
 self.addEventListener("activate", (e) => {
-  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith("cr-parent-") && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
 // Kabuk: önce ağ, olmazsa önbellek (güncellemeler hemen gelsin). Supabase istekleri önbelleğe alınmaz.
 self.addEventListener("fetch", (e) => {

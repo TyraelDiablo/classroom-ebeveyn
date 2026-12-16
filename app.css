@@ -19,7 +19,7 @@ h1{margin:0 0 4px;font-size:1.6rem}h2{font-size:1.02rem;margin:22px 2px 10px}
 .icon.sm{width:30px;height:30px;font-size:.95rem}
 .link{border:0;background:none;color:var(--accent);font:inherit;font-weight:600;padding:0}
 label{display:flex;flex-direction:column;gap:4px;font-size:.85rem;font-weight:600;margin-bottom:10px}
-input,select{font:inherit;padding:10px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink);width:100%}
+input,select,textarea{font:inherit;padding:10px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink);width:100%}
 label.sw{flex-direction:row;align-items:center;font-weight:500}label.sw input{width:22px;height:22px}
 .login{width:min(380px,100%)}
 .stat .big{font-size:1.35rem;font-weight:800;margin:2px 0}.big.ok{color:var(--ok)}
@@ -51,3 +51,17 @@ details summary{cursor:pointer}details[open] summary{margin-bottom:6px}
 .rep{border-top:1px solid #f3d7a8;padding:8px 0;margin-top:6px}
 .bcol i.ok{background:var(--ok)}.bcol i.mid{background:var(--mid)}.bcol i.bad{background:var(--bad)}
 select[multiple]{min-height:160px}
+
+/* Dersler */
+.chips{display:flex;gap:6px;overflow-x:auto;padding:4px 0 8px;margin:6px 0}.chip{flex-shrink:0;border:1px solid var(--line);background:var(--card);border-radius:999px;padding:7px 12px;font:inherit;font-size:.85rem;font-weight:600;color:var(--muted)}
+.chip.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.card.dim{opacity:.55}
+.prose{line-height:1.55}.prose p{margin:.5em 0}.prose table{border-collapse:collapse;width:100%;margin:.8em 0;font-size:.9rem;display:block;overflow-x:auto}
+.prose th,.prose td{border:1px solid var(--line);padding:6px 8px;text-align:left}.prose th{background:var(--bg)}
+.prose blockquote{margin:.5em 0;padding:6px 12px;border-left:4px solid var(--line);background:var(--bg);border-radius:8px}
+.prose summary{cursor:pointer}.math-block{overflow-x:auto}svg.fig{max-width:100%;height:auto;display:block;margin:10px auto}
+.callout{border-radius:12px;padding:10px 14px;margin:.8em 0;border-left:5px solid}.callout-title{font-weight:700;font-size:.78rem;text-transform:uppercase;letter-spacing:.5px}
+.callout.bilgi{background:var(--accent-soft);border-color:var(--accent)}.callout.dikkat{background:var(--mid-soft);border-color:var(--mid)}.callout.ipucu{background:var(--ok-soft);border-color:var(--ok)}
+.rightopt{background:var(--ok-soft);border-radius:8px;padding:2px 6px;font-weight:600}
+details.card>summary{list-style:none}details.card>summary::-webkit-details-marker{display:none}
+.tabbtn{font-size:.7rem}

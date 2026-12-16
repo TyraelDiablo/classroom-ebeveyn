@@ -123,12 +123,12 @@
       <header class="top"><div><b>Classs<span class="accent">Room</span></b><div class="muted small">${esc(S.student.display_name)} · ${S.student.grade}. sınıf</div></div>
         <button class="icon" id="rf" title="Yenile">⟳</button></header>
       <main id="view" class="view"><div class="muted center">Yükleniyor…</div></main>
-      <nav class="tabbar">${tab("ozet", "🏠", "Özet")}${tab("program", "📅", "Program")}${tab("rapor", "📊", "Rapor")}${tab("ayar", "⚙️", "Kontrol")}</nav>`;
+      <nav class="tabbar">${tab("ozet", "🏠", "Özet")}${tab("program", "📅", "Program")}${tab("dersler", "📚", "Dersler")}${tab("okul", "🎒", "Okul")}${tab("rapor", "📊", "Rapor")}${tab("ayar", "⚙️", "Kontrol")}</nav>`;
     $app.querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => { S.tab = b.dataset.tab; render(); }));
     document.getElementById("rf").onclick = () => render();
     const v = document.getElementById("view");
     try {
-      await ({ ozet: viewOzet, program: viewProgram, rapor: viewRapor, ayar: viewAyar }[S.tab])(v);
+      await ({ ozet: viewOzet, program: viewProgram, dersler: viewDersler, okul: viewOkul, rapor: viewRapor, ayar: viewAyar }[S.tab])(v);
     } catch (e) {
       v.innerHTML = `<div class="card err">${esc(e.message)}</div>`;
     }
@@ -236,6 +236,7 @@
       rest(`reward_claims?select=week_start&student_id=eq.${sid()}&week_start=eq.${ws}`).catch(() => []),
       rest(`question_reports?select=id,question_id,note,created_at&student_id=eq.${sid()}&resolved=eq.false&order=created_at.desc`).catch(() => []),
       rest(`school_exams?select=id,exam_date,title&student_id=eq.${sid()}&exam_date=gte.${t}&order=exam_date&limit=3`).catch(() => [])]);
+    const hwLate = await rest(`homework?select=title&student_id=eq.${sid()}&done_at=is.null&due_date=lt.${t}&order=due_date`).catch(() => []);
     const todays = week.filter((x) => x.due_date === t);
     const doneW = week.filter((x) => x.p?.status === "bitti").length;
     const usedToday = pr && pr.usage_day === t ? mins(pr.used_sec_today) : 0;
@@ -270,6 +271,7 @@
           ${q ? `<div class="small">${esc(q.s)}</div>` : ""}${r.note ? `<div class="small">💬 ${esc(r.note)}</div>` : ""}
           <button class="link small" data-res="${r.id}">İncelendi ✓</button></div>`;
       }).join("")}<p class="muted small">Hatalı soruyu Claude'a iletirsen düzeltilip yeni içerik yayınlanır.</p></div>` : ""}
+      ${hwLate.length ? `<div class="card warn">📒 Teslim tarihi geçmiş <b>${hwLate.length}</b> ödev var: ${hwLate.slice(0, 3).map((h) => esc(h.title)).join(", ")}. <button class="link" id="gookul">Ödevlere git</button></div>` : ""}
       ${missed.length ? `<div class="card warn">⚠️ Bu hafta geçmiş günlerde tamamlanmamış <b>${missed.length}</b> görev var. <button class="link" id="gomiss">Programda gör</button></div>` : ""}
       <h2>Bugün · ${esc(fmtDay(t))}</h2>
       <div class="stack">${todays.length ? todays.map(taskRow).join("") : `<div class="card muted">Bugün için görev yok. <button class="link" id="goprog">Program ekle</button></div>`}</div>
@@ -289,6 +291,7 @@
       render();
     }));
     v.querySelector("#gomiss")?.addEventListener("click", () => { S.tab = "program"; render(); });
+    v.querySelector("#gookul")?.addEventListener("click", () => { S.tab = "okul"; render(); });
     v.querySelector("#goprog")?.addEventListener("click", () => { S.tab = "program"; render(); });
     v.querySelector("#nperm")?.addEventListener("click", async () => { if ((await Notification.requestPermission()) === "granted") await subscribePush(); render(); });
     v.querySelectorAll("[data-task]").forEach((el) => (el.onclick = () => editTask(week.find((x) => x.id === el.dataset.task))));
@@ -552,6 +555,10 @@
       rest(`study_sessions?select=started_at,ended_at&student_id=eq.${sid()}&started_at=gte.${since.toISOString()}&limit=2000`),
       rest(`deneme_results?select=taken_at,total_q,net,nets&student_id=eq.${sid()}&order=taken_at&limit=50`).catch(() => []),
     ]);
+    const [foc, rdl] = await Promise.all([
+      rest(`focus_sessions?select=minutes,completed&student_id=eq.${sid()}&started_at=gte.${since.toISOString()}&limit=2000`).catch(() => []),
+      rest(`reading_log?select=pages,minutes&student_id=eq.${sid()}&read_on=gte.${ymd(since)}&limit=2000`).catch(() => []),
+    ]);
     // ders ve öğrenme çıktısı bazında
     const bySubj = {}, byOut = {};
     for (const a of att) {
@@ -579,6 +586,8 @@
         <div class="card stat"><div class="muted small">Görev</div><div class="big">${doneT} / ${pastT}</div><div class="muted small">tamamlandı</div></div>
         <div class="card stat"><div class="muted small">Çözülen soru</div><div class="big">${att.length}</div></div>
         <div class="card stat"><div class="muted small">Başarı</div><div class="big">%${att.length ? Math.round((ok / att.length) * 100) : 0}</div></div>
+        <div class="card stat"><div class="muted small">Odak modu</div><div class="big">${foc.filter((f) => f.completed).length} tur</div><div class="muted small">${foc.reduce((a, f) => a + f.minutes, 0)} dk</div></div>
+        <div class="card stat"><div class="muted small">Okuma</div><div class="big">${rdl.reduce((a, r) => a + r.pages, 0)} sf</div><div class="muted small">${rdl.reduce((a, r) => a + r.minutes, 0)} dk</div></div>
       </div>
       <h2>Günlük çalışma (dk)</h2>
       <div class="card"><div class="bars ${S.reportDays > 14 ? "dense" : ""}">${days.map((d) => `<div class="bcol" title="${d}: ${mins(perDay[d])} dk"><i style="height:${((perDay[d] || 0) / maxSec) * 100}%"></i>${S.reportDays <= 14 ? `<span>${DAYS[(parseYmd(d).getDay() + 6) % 7]}</span>` : ""}</div>`).join("")}</div>
@@ -607,6 +616,156 @@
       <span class="pill ${o.pct >= 70 ? "ok" : o.pct >= 50 ? "mid" : "bad"}">${o.ok}/${o.n}</span>${weak ? `<button class="icon sm" data-assign="${o.k}" title="Tekrar görevi ver">＋</button>` : ""}</div>`;
   }
 
+  // ------------------------------------------------------------ DERSLER: içerik + öğrencinin durumu
+  // İçerik paketi ve biçimlendirici öğrenci telefon sürümünden (aynı alan adı) yüklenir.
+  const STU = "/ogrenci/";
+  function loadAsset(src, css) {
+    return new Promise((ok, bad) => {
+      if (document.querySelector(`[data-src="${src}"]`)) return ok();
+      const el = css ? Object.assign(document.createElement("link"), { rel: "stylesheet", href: src }) : Object.assign(document.createElement("script"), { src });
+      el.dataset.src = src; el.onload = ok; el.onerror = () => bad(new Error("yüklenemedi: " + src));
+      document.head.appendChild(el);
+    });
+  }
+  async function loadLessons() {
+    if (S.lessons) return S.lessons;
+    await loadAsset(STU + "vendor/katex/katex.min.css", true);
+    for (const f of ["vendor/marked.min.js", "vendor/purify.min.js", "vendor/katex/katex.min.js", "render.js"]) await loadAsset(STU + f);
+    const b = await (await fetch(STU + "data/content.bundle.json", { cache: "no-cache" })).json();
+    S.lessons = b.lessons;
+    return S.lessons;
+  }
+  async function outcomeStats() {
+    if (S.oStats && Date.now() - S.oStats.at < 60_000) return S.oStats;
+    const att = await rest(`attempts?select=outcome_code,correct,answered_at&student_id=eq.${sid()}&order=answered_at.desc&limit=5000`);
+    const by = {};
+    for (const a of att) {
+      const x = (by[a.outcome_code] ||= { ok: 0, n: 0, last: a.answered_at });
+      x.n++; if (a.correct) x.ok++;
+    }
+    S.oStats = { at: Date.now(), by, recent: att.slice(0, 200) };
+    return S.oStats;
+  }
+  const md = (t) => (window.Render ? Render.md(t) : esc(t));
+  const mdi = (t) => (window.Render ? Render.md(t, { inline: true }) : esc(t));
+
+  async function viewDersler(v) {
+    v.innerHTML = `<div class="muted center">İçerik yükleniyor…</div>`;
+    const [L, st] = await Promise.all([loadLessons(), outcomeStats()]);
+    if (S.dCode) return viewDers(v, L, st);
+    const subjects = S.data.curricula.filter((c) => c.grade === S.student.grade);
+    S.dSubj ||= outcome(st.recent[0]?.outcome_code)?.subject || subjects.find((x) => x.subject === "matematik")?.subject || subjects[0]?.subject;
+    const c = subjects.find((x) => x.subject === S.dSubj) || subjects[0];
+    const ws = ymd(monday(new Date()));
+    const thisWeek = schoolWeek(ws);
+    // son çalıştığı konular
+    const recent = []; const seen = new Set();
+    for (const a of st.recent) { if (!seen.has(a.outcome_code)) { seen.add(a.outcome_code); recent.push(a); } if (recent.length >= 4) break; }
+    const pct = (x) => Math.round((x.ok / x.n) * 100);
+    v.innerHTML = `
+      ${recent.length ? `<div class="card"><b>🧑‍🎓 Son çalıştığı konular</b>${recent.map((a) => { const o = outcome(a.outcome_code), x = st.by[a.outcome_code];
+        return `<div class="row small" data-code="${a.outcome_code}" style="cursor:pointer;margin-top:6px"><span class="grow">${esc(o?.title || a.outcome_code)} <span class="muted">· ${esc(subjName(o?.subject))}</span></span><span class="muted">${esc(ago(a.answered_at))}</span><span class="pill ${pct(x) >= 70 ? "ok" : pct(x) >= 50 ? "mid" : "bad"}">${x.ok}/${x.n}</span></div>`; }).join("")}</div>` : ""}
+      <div class="chips">${subjects.map((x) => `<button class="chip ${x.subject === c.subject ? "on" : ""}" data-subj="${x.subject}">${esc(x.subject_name)}</button>`).join("")}</div>
+      ${thisWeek.filter((w) => w.subject === c.subject).map((w) => `<div class="card small">📌 Bu hafta okulda: <b>${esc(w.topics.join(", "))}</b></div>`).join("")}
+      ${c.themes.map((th) => `<h2>${esc(th.name)}</h2><div class="stack">${th.outcomes.map((o) => {
+        const ready = !!L[o.code], x = st.by[o.code];
+        return `<div class="card row ${ready ? "" : "dim"}" ${ready ? `data-code="${o.code}" style="cursor:pointer"` : ""}>
+          <div class="grow"><b>${esc(o.title)}</b><div class="muted small">${esc(o.code)}${o.week ? ` · ${o.week}. hafta` : ""}${ready ? ` · ${L[o.code].sorular.length} soru${L[o.code].kartlar ? ` · ${L[o.code].kartlar.length} kart` : ""}` : " · içerik hazırlanıyor"}</div></div>
+          ${x ? `<span class="pill ${pct(x) >= 70 ? "ok" : pct(x) >= 50 ? "mid" : "bad"}">${x.ok}/${x.n}</span>` : ready ? `<span class="pill">çalışılmadı</span>` : ""}
+          ${ready ? `<span class="muted">›</span>` : ""}</div>`; }).join("")}</div>`).join("")}`;
+    v.querySelectorAll("[data-subj]").forEach((b) => (b.onclick = () => { S.dSubj = b.dataset.subj; viewDersler(v); }));
+    v.querySelectorAll("[data-code]").forEach((el) => (el.onclick = () => { S.dCode = el.dataset.code; S.dTab = "konu"; viewDersler(v); window.scrollTo(0, 0); }));
+  }
+
+  function viewDers(v, L, st) {
+    const l = L[S.dCode], o = outcome(S.dCode), x = st.by[S.dCode];
+    const tab = S.dTab || "konu";
+    const tabs = [["konu", "Konu"], ...(l.kartlar?.length ? [["kartlar", `Kartlar (${l.kartlar.length})`]] : []), ["ornek", `Örnekler (${l.ornekler.length})`], ["soru", `Sorular (${l.sorular.length})`]];
+    v.innerHTML = `
+      <button class="link" id="back">‹ ${esc(subjName(o?.subject))}</button>
+      <div class="muted small" style="margin-top:6px">${esc(o?.theme || "")} · ${esc(l.kod)} · ~${l.sure_dk} dk</div>
+      <h1 style="font-size:1.3rem">${esc(l.baslik)}</h1>
+      <div class="card row small"><span class="grow">${x ? `Oğlunun bu konudaki sonucu: <b>${x.ok}/${x.n} doğru</b> · son ${esc(ago(x.last))}` : "Bu konuda henüz soru çözmedi."}</span>
+        <button class="btn" id="assign">＋ Görev ver</button></div>
+      <div class="seg">${tabs.map(([k, t]) => `<button data-dt="${k}" class="${tab === k ? "on" : ""}">${t}</button>`).join("")}</div>
+      <div id="dpane"></div>`;
+    const pane = v.querySelector("#dpane");
+    if (tab === "konu") pane.innerHTML = `<div class="card prose">${md(l.konu)}</div>`;
+    else if (tab === "kartlar") pane.innerHTML = `<div class="stack">${l.kartlar.map((k) => `<details class="card"><summary class="prose"><b>${mdi(k.on)}</b></summary><div class="prose">${md(k.arka)}</div></details>`).join("")}</div>`;
+    else if (tab === "ornek") pane.innerHTML = `<div class="stack">${l.ornekler.map((e, i) => `<div class="card prose"><div class="muted small">Örnek ${i + 1}</div><b>${esc(e.baslik)}</b>${md(e.soru)}
+        <ol>${e.adimlar.map((a) => `<li>${md(a)}</li>`).join("")}</ol><div class="pill ok" style="display:inline-block">Cevap</div> ${md(e.cevap)}</div>`).join("")}</div>`;
+    else pane.innerHTML = `<div class="stack">${l.sorular.map((q, i) => { const y = st.recentById?.[q.id];
+        return `<div class="card prose"><div class="muted small">Soru ${i + 1} · zorluk ${q.zorluk}</div>${q.baglam ? `<blockquote>${md(q.baglam)}</blockquote>` : ""}${md(q.soru)}
+        <div class="stack small">${Object.entries(q.secenekler).map(([k, t]) => `<div class="${k === q.dogru ? "rightopt" : ""}"><b>${k})</b> ${mdi(t)}</div>`).join("")}</div>
+        <details><summary class="small">Çözüm</summary>${md(q.cozum)}</details></div>`; }).join("")}</div>`;
+    v.querySelector("#back").onclick = () => { S.dCode = null; viewDersler(v); };
+    v.querySelectorAll("[data-dt]").forEach((b) => (b.onclick = () => { S.dTab = b.dataset.dt; viewDers(v, L, st); }));
+    v.querySelector("#assign").onclick = () => editTask({ due_date: ymd(addDays(new Date(), 1)), kind: "konu", subject: o.subject, outcome_code: S.dCode, duration_min: l.sure_dk || 25, note: null });
+  }
+
+  // ------------------------------------------------------------ OKUL: ödevler, okuma, odak
+  async function viewOkul(v) {
+    const t = today(), ws = ymd(monday(new Date()));
+    const since14 = new Date(Date.now() - 14 * 864e5).toISOString();
+    const [hw, rd, fs] = await Promise.all([
+      rest(`homework?select=id,subject,title,details,due_date,created_by,done_at&student_id=eq.${sid()}&or=(done_at.is.null,done_at.gte.${encodeURIComponent(since14)})&order=due_date`),
+      rest(`reading_log?select=id,read_on,book_title,author,pages,minutes,note,finished&student_id=eq.${sid()}&order=read_on.desc,id.desc&limit=60`),
+      rest(`focus_sessions?select=started_at,minutes,completed&student_id=eq.${sid()}&started_at=gte.${ws}T00:00:00&order=started_at`),
+    ]);
+    const open = hw.filter((h) => !h.done_at), done = hw.filter((h) => h.done_at);
+    const rdWeek = rd.filter((r) => r.read_on >= ws);
+    const fsDone = fs.filter((f) => f.completed);
+    const subjects = S.data.curricula.filter((c) => c.grade === S.student.grade);
+    const hwRow = (h) => {
+      const late = !h.done_at && h.due_date < t;
+      return `<div class="card row ${late ? "warn" : ""}"><button class="icon sm" data-hwt="${h.id}" data-v="${h.done_at ? 0 : 1}" title="Tamamlandı">${h.done_at ? "☑" : "☐"}</button>
+        <div class="grow"><b style="${h.done_at ? "text-decoration:line-through;opacity:.6" : ""}">${esc(h.title)}</b>
+          <div class="muted small">${h.subject ? esc(subjName(h.subject)) + " · " : ""}teslim ${esc(fmtShort(h.due_date))}${late ? " · gecikti" : ""}${h.done_at ? " · ✓ " + esc(ago(h.done_at)) : ""}${h.created_by === S.me.id ? "" : h.created_by === sid() ? " · kendisi ekledi" : ""}</div>
+          ${h.details ? `<div class="small">${esc(h.details)}</div>` : ""}</div>
+        <button class="icon sm" data-hwd="${h.id}" title="Sil">🗑</button></div>`;
+    };
+    v.innerHTML = `
+      <div class="grid2">
+        <div class="card stat"><div class="muted small">Açık ödev</div><div class="big">${open.length}</div><div class="muted small">${open.filter((h) => h.due_date < t).length} gecikmiş</div></div>
+        <div class="card stat"><div class="muted small">Bu hafta okuma</div><div class="big">${rdWeek.reduce((a, r) => a + r.pages, 0)} sf</div><div class="muted small">${rdWeek.reduce((a, r) => a + r.minutes, 0)} dk</div></div>
+        <div class="card stat"><div class="muted small">Bu hafta odak</div><div class="big">${fsDone.length} tur</div><div class="muted small">${fs.reduce((a, f) => a + f.minutes, 0)} dk</div></div>
+        <div class="card stat"><div class="muted small">Bitirilen kitap</div><div class="big">${new Set(rd.filter((r) => r.finished).map((r) => r.book_title.toLocaleLowerCase("tr"))).size}</div><div class="muted small">son kayıtlarda</div></div>
+      </div>
+      <h2>📒 Ödevler</h2>
+      <details class="card"><summary><b>＋ Ödev ekle</b></summary>
+        <form id="hf" class="stack" style="margin-top:10px">
+          <label>Ders<select name="subject"><option value="">—</option>${subjects.map((c) => `<option value="${esc(c.subject)}">${esc(c.subject_name)}</option>`).join("")}</select></label>
+          <label>Ödev<input name="title" maxlength="200" required placeholder="ör. Sayfa 42, 1–10"></label>
+          <label>Açıklama<textarea name="details" maxlength="2000" rows="2"></textarea></label>
+          <label>Teslim tarihi<input type="date" name="due" required value="${ymd(addDays(new Date(), 1))}"></label>
+          <button class="btn primary">Ekle</button>
+        </form></details>
+      <div class="stack">${open.map(hwRow).join("") || `<div class="card muted">Açık ödev yok.</div>`}</div>
+      ${done.length ? `<details class="card"><summary>Tamamlananlar (${done.length})</summary><div class="stack" style="margin-top:8px">${done.map(hwRow).join("")}</div></details>` : ""}
+      <h2>📖 Okuma günlüğü</h2>
+      <div class="stack">${rd.slice(0, 30).map((r) => `<div class="card"><div class="row"><b class="grow">${esc(r.book_title)}</b><span class="small muted">${esc(fmtShort(r.read_on))}</span></div>
+        <div class="muted small">${r.author ? esc(r.author) + " · " : ""}${r.pages} sayfa · ${r.minutes} dk${r.finished ? " · 🏁 bitirdi" : ""}</div>
+        ${r.note ? `<div class="small">💬 ${esc(r.note)}</div>` : ""}</div>`).join("") || `<div class="card muted">Henüz okuma kaydı yok.</div>`}</div>`;
+    v.querySelector("#hf").onsubmit = async (ev) => {
+      ev.preventDefault();
+      const f = ev.target;
+      try {
+        await rest("homework", { method: "POST", prefer: "return=minimal", body: { student_id: sid(), created_by: S.me.id,
+          subject: f.subject.value || null, title: f.title.value.trim(), details: f.details.value.trim() || null, due_date: f.due.value } });
+        toast("Ödev eklendi ✓"); viewOkul(v);
+      } catch (e) { toast(e.message, true); }
+    };
+    v.querySelectorAll("[data-hwt]").forEach((b) => (b.onclick = async () => {
+      await rest(`homework?id=eq.${b.dataset.hwt}`, { method: "PATCH", prefer: "return=minimal", body: { done_at: b.dataset.v === "1" ? new Date().toISOString() : null } });
+      viewOkul(v);
+    }));
+    v.querySelectorAll("[data-hwd]").forEach((b) => (b.onclick = async () => {
+      if (!confirm("Ödev silinsin mi?")) return;
+      await rest(`homework?id=eq.${b.dataset.hwd}`, { method: "DELETE", prefer: "return=minimal" });
+      viewOkul(v);
+    }));
+  }
+
   // ------------------------------------------------------------ KONTROL
   async function viewAyar(v) {
     const c = (await rest(`controls?select=*&student_id=eq.${sid()}`))[0];
@@ -623,6 +782,12 @@
         <h2 style="margin:8px 0 0">🎁 Haftalık ödül</h2>
         <div class="grid2"><label>Hedef (görev/hafta, 0 = kapalı)<input type="number" name="reward_goal_tasks" min="0" max="100" value="${c.reward_goal_tasks ?? 0}"></label>
           <label>Ödül<input name="reward_text" maxlength="120" value="${esc(c.reward_text || "")}" placeholder="ör. +30 dk oyun"></label></div>
+        <h2 style="margin:8px 0 0">🔔 Hatırlatma (öğrencinin telefonuna)</h2>
+        <label class="sw"><input type="checkbox" name="reminder_on" ${c.reminder_on !== false ? "checked" : ""}> Her gün hatırlat (bitmemiş görev / yaklaşan ödev varsa)</label>
+        <label>Hatırlatma saati<input type="time" name="reminder_time" value="${hm(c.reminder_time || "16:00")}"></label>
+        <h2 style="margin:8px 0 0">⏱ Odak modu</h2>
+        <div class="grid2"><label>Çalışma (dk)<input type="number" name="focus_min" min="10" max="60" value="${c.focus_min ?? 25}"></label>
+          <label>Mola (dk)<input type="number" name="break_min" min="3" max="30" value="${c.break_min ?? 5}"></label></div>
         <p class="muted small">Son değişiklik: ${esc(ago(c.updated_at))}. Bilgisayara en geç 2 dakikada ulaşır.</p>
         <button class="btn primary">Kaydet</button>
       </form>
@@ -637,7 +802,9 @@
         await rest(`controls?student_id=eq.${sid()}`, { method: "PATCH", prefer: "return=minimal", body: {
           daily_limit_min: +f.daily_limit_min.value, allowed_from: f.allowed_from.value, allowed_until: f.allowed_until.value,
           allow_free_study: f.allow_free_study.checked, show_answers: f.show_answers.checked, auto_review: f.auto_review.checked,
-          reward_goal_tasks: +f.reward_goal_tasks.value || 0, reward_text: f.reward_text.value.trim() || null, updated_by: S.me.id } });
+          reward_goal_tasks: +f.reward_goal_tasks.value || 0, reward_text: f.reward_text.value.trim() || null,
+          reminder_on: f.reminder_on.checked, reminder_time: f.reminder_time.value || "16:00",
+          focus_min: Math.min(60, Math.max(10, +f.focus_min.value || 25)), break_min: Math.min(30, Math.max(3, +f.break_min.value || 5)), updated_by: S.me.id } });
         toast("Kaydedildi ✓");
       } catch (e) { toast(e.message, true); }
     };
