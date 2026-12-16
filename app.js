@@ -290,10 +290,6 @@
     const act = pr?.activity, actFresh = act && Date.now() - Date.parse(act.at) < 10 * 60_000;
     const onVac = ctl.vacation_from && t >= ctl.vacation_from && t <= (ctl.vacation_until || ctl.vacation_from);
     const lastBk = JSON.parse(localStorage.getItem("cr.parent.backup") || "null");
-    const latest = await fetch("/classroom-guncelleme/latest.json", { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-    const vnum = (x) => String(x || "").split(".").map((n) => +n || 0);
-    const older = (a, b) => { const x = vnum(a), y = vnum(b); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); return false; };
-    const pcOld = latest && /^\d+\.\d+\.\d+$/.test(pr?.app_version || "") && older(pr.app_version, latest.version);
     const todays = week.filter((x) => x.due_date === t);
     const doneW = week.filter((x) => x.p?.status === "bitti").length;
     const usedToday = pr && pr.usage_day === t ? mins(pr.used_sec_today) : 0;
@@ -323,7 +319,6 @@
         <button class="btn sm" data-rr="${r.id}" data-st="reddedildi">Reddet</button><button class="btn sm primary" data-rr="${r.id}" data-st="onaylandi">Onayla</button></div>`).join("")}</div>` : ""}
       ${pts ? `<div class="card row"><div class="lvlb">${pts.level}</div><div class="grow"><b>Seviye ${pts.level} · ${esc(LEVELS[Math.min(LEVELS.length - 1, pts.level - 1)])}</b>
         <div class="muted small">Toplam ${pts.earned} puan · harcanabilir ${pts.balance}</div></div><button class="link small" id="gorw">Ödülleri düzenle</button></div>` : ""}
-      ${pcOld ? `<div class="card warn">${ic("download")} Bilgisayardaki uygulama ${esc(pr.app_version)}, yeni sürüm <b>${esc(latest.version)}</b>. Monster'da Bugün ekranındaki <b>Güncelle</b>'ye basıp Windows yönetici şifresini gir.</div>` : ""}
       ${onVac ? `<div class="card okbox">${ic("palmtree")} Tatil modu açık: ${esc(fmtShort(ctl.vacation_from))}–${esc(fmtShort(ctl.vacation_until || ctl.vacation_from))}, günde en fazla ${ctl.vacation_limit_min} dk.</div>` : ""}
       <div class="card"><b>${ic("message-circle-heart")} ${esc(S.student.display_name)}'a not bırak</b>
         <form id="nf" class="row" style="margin-top:8px;gap:8px"><input name="body" maxlength="300" required placeholder="ör. Bugün çok güzel çalıştın, aferin!" class="grow">
@@ -634,7 +629,7 @@
         } else {
           await rest(`tasks?id=eq.${t.id}`, { method: "PATCH", prefer: "return=minimal", body: row });
         }
-        close(); toast("Kaydedildi · bilgisayara 2 dk içinde gider"); render();
+        close(); toast("Kaydedildi · telefonda uygulama açılınca güncellenir"); render();
       } catch (e) { $sheet.querySelector("#te").textContent = e.message; }
     };
     $sheet.querySelector("#del")?.addEventListener("click", async () => {
@@ -1388,7 +1383,7 @@
     const c = (await rest(`controls?select=*&student_id=eq.${sid()}`))[0];
     const hm = (t) => t.slice(0, 5);
     v.innerHTML = `
-      <h2>Öğrenci bilgisayarı kontrolleri</h2>
+      <h2>Öğrenci uygulaması kontrolleri (telefon)</h2>
       <form class="card stack" id="cf">
         <label>Günlük süre sınırı (dk, 0 = sınırsız)<input type="number" name="daily_limit_min" min="0" max="600" step="5" value="${c.daily_limit_min}"></label>
         <div class="grid2"><label>Başlangıç saati<input type="time" name="allowed_from" value="${hm(c.allowed_from)}"></label>
@@ -1413,7 +1408,7 @@
           <button type="button" class="btn sm" data-vac="2027-03-06|2027-03-14">2. ara tatil (6–14 Mar)</button><button type="button" class="btn sm" data-vac="|">Kapat</button></div>
         <p class="muted small">Tatilde günlük süre bu sınırla değişir; otomatik cuma denemesi verilmez.</p>
         <label class="sw"><input type="checkbox" name="weekly_mini" ${c.weekly_mini !== false ? "checked" : ""}> Her cuma otomatik 20 soruluk karma mini deneme görevi</label>
-        <p class="muted small">Son değişiklik: ${esc(ago(c.updated_at))}. Bilgisayara en geç 2 dakikada ulaşır.</p>
+        <p class="muted small">Son değişiklik: ${esc(ago(c.updated_at))}. Telefondaki uygulama açılınca ya da en geç birkaç dakika içinde uygulanır.</p>
         <button class="btn primary">Kaydet</button>
       </form>
       <h2>${ic("bell")} Bana gelen bildirimler</h2>
