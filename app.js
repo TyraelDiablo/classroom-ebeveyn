@@ -39,7 +39,7 @@
     t.textContent = msg; t.className = "toast" + (bad ? " bad" : "");
     clearTimeout(toast.h); toast.h = setTimeout(() => (t.className = "toast hidden"), 2600);
   }
-  const subjName = (subj) => S.data.curricula.find((c) => c.subject === subj && c.grade === S.student?.grade)?.subject_name || subj;
+  const subjName = (subj) => (S.data.curricula.find((c) => c.subject === subj && c.grade === S.student?.grade) || S.data.curricula.find((c) => c.subject === subj))?.subject_name || subj;
   function outcome(code) {
     for (const c of S.data.curricula) for (const t of c.themes) for (const o of t.outcomes) if (o.code === code) return { ...o, subject: c.subject, theme: t.name };
     return null;
@@ -749,19 +749,26 @@
     v.innerHTML = `<div class="muted center">İçerik yükleniyor…</div>`;
     const [L, st] = await Promise.all([loadLessons(), outcomeStats()]);
     if (S.dCode) return viewDers(v, L, st);
-    const subjects = S.data.curricula.filter((c) => c.grade === S.student.grade);
+    const grades = [...new Set(S.data.curricula.map((c) => c.grade))].sort((a, b) => a - b);
+    S.dGrade ||= S.student.grade;
+    const own = S.dGrade === S.student.grade;
+    const subjects = S.data.curricula.filter((c) => c.grade === S.dGrade);
     S.dSubj ||= outcome(st.recent[0]?.outcome_code)?.subject || subjects.find((x) => x.subject === "matematik")?.subject || subjects[0]?.subject;
     const c = subjects.find((x) => x.subject === S.dSubj) || subjects[0];
     const ws = ymd(monday(new Date()));
-    const thisWeek = schoolWeek(ws);
+    const thisWeek = own ? schoolWeek(ws) : [];
+    const nReady = (cc) => cc.themes.reduce((a, th) => a + th.outcomes.filter((o) => L[o.code]).length, 0);
+    const nAll = (cc) => cc.themes.reduce((a, th) => a + th.outcomes.length, 0);
     // son çalıştığı konular
     const recent = []; const seen = new Set();
     for (const a of st.recent) { if (!seen.has(a.outcome_code)) { seen.add(a.outcome_code); recent.push(a); } if (recent.length >= 4) break; }
     const pct = (x) => Math.round((x.ok / x.n) * 100);
     v.innerHTML = `
-      ${recent.length ? `<div class="card"><b>${ic("graduation-cap")} Son çalıştığı konular</b>${recent.map((a) => { const o = outcome(a.outcome_code), x = st.by[a.outcome_code];
+      <div class="seg">${grades.map((g) => `<button data-grade="${g}" class="${g === S.dGrade ? "on" : ""}">${g}. sınıf</button>`).join("")}</div>
+      ${own && recent.length ? `<div class="card"><b>${ic("graduation-cap")} Son çalıştığı konular</b>${recent.map((a) => { const o = outcome(a.outcome_code), x = st.by[a.outcome_code];
         return `<div class="row small" data-code="${a.outcome_code}" style="cursor:pointer;margin-top:6px"><span class="grow">${esc(o?.title || a.outcome_code)} <span class="muted">· ${esc(subjName(o?.subject))}</span></span><span class="muted">${esc(ago(a.answered_at))}</span><span class="pill ${pct(x) >= 70 ? "ok" : pct(x) >= 50 ? "mid" : "bad"}">${x.ok}/${x.n}</span></div>`; }).join("")}</div>` : ""}
       <div class="chips">${subjects.map((x) => `<button class="chip ${x.subject === c.subject ? "on" : ""}" data-subj="${x.subject}">${esc(x.subject_name)}</button>`).join("")}</div>
+      <div class="muted small" style="margin:-4px 0 8px">${S.dGrade}. sınıf ${esc(c.subject_name)}: ${nAll(c)} konu · ${nReady(c)} konunun içeriği hazır</div>
       ${thisWeek.filter((w) => w.subject === c.subject).map((w) => `<div class="card small">${ic("pin")} Bu hafta okulda: <b>${esc(w.topics.join(", "))}</b></div>`).join("")}
       ${c.themes.map((th) => `<h2>${esc(th.name)}</h2><div class="stack">${th.outcomes.map((o) => {
         const ready = !!L[o.code], x = st.by[o.code];
@@ -770,6 +777,7 @@
           ${x ? `<span class="pill ${pct(x) >= 70 ? "ok" : pct(x) >= 50 ? "mid" : "bad"}">${x.ok}/${x.n}</span>` : ready ? `<span class="pill">çalışılmadı</span>` : ""}
           ${ready ? `<span class="muted">›</span>` : ""}</div>`; }).join("")}</div>`).join("")}`;
     v.querySelectorAll("[data-subj]").forEach((b) => (b.onclick = () => { S.dSubj = b.dataset.subj; viewDersler(v); }));
+    v.querySelectorAll("[data-grade]").forEach((b) => (b.onclick = () => { S.dGrade = +b.dataset.grade; viewDersler(v); }));
     v.querySelectorAll("[data-code]").forEach((el) => (el.onclick = () => { S.dCode = el.dataset.code; S.dTab = "konu"; navPush(); viewDersler(v); window.scrollTo(0, 0); }));
   }
 
