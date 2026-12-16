@@ -85,20 +85,31 @@
     const rec = recoveryFromHash();
     if (rec) return renderNewPassword(rec);
     if (S.session) await loadMe().catch(() => logout());
-    const th = new URLSearchParams(location.hash.slice(1)).get("test");
+    maybeLock();
+    const hp = new URLSearchParams(location.hash.slice(1)), th = hp.get("test");
+    if (hp.get("tab") && S.me) S.tab = hp.get("tab");
     if (th && S.me) S.tv = th;
-    try { history.replaceState({ tab: S.tab, dCode: null, tv: null, d: 0 }, "", th ? location.pathname : undefined); } catch (_) {}
+    try { history.replaceState({ tab: S.tab, dCode: null, tv: null, d: 0 }, "", th || hp.get("tab") ? location.pathname : undefined); } catch (_) {}
     if (S.tv) navPush();
     render();
     navigator.serviceWorker?.addEventListener("message", (e) => {
-      const m = /[#&]test=([^&]+)/.exec(e.data?.open || ""); if (m && S.me) openTest(decodeURIComponent(m[1]));
+      const m = /[#&]test=([^&]+)/.exec(e.data?.open || ""), t = /[#&]tab=([^&]+)/.exec(e.data?.open || "");
+      if (!S.me) return;
+      if (m) openTest(decodeURIComponent(m[1]));
+      else if (t) { S.tab = t[1]; S.tv = null; navPush(); render(); }
     });
     document.addEventListener("click", (e) => {
       const b = e.target.closest?.("[data-tv]"); if (!b) return;
       e.stopPropagation(); e.preventDefault(); openTest(b.dataset.tv);
     }, true);
     setInterval(checkEvents, 60_000);
-    document.addEventListener("visibilitychange", () => { if (!document.hidden) { checkEvents(); if (S.tab === "ozet") render(); } });
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) { S.hiddenAt = Date.now(); return; }
+      const lc = lockCfg();
+      if (lc?.hash && S.me && !S.locked && Date.now() - (S.hiddenAt || 0) >= (lc.after ?? 1) * 60000) { S.locked = true; return render(); }
+      if (S.locked) return;
+      checkEvents(); if (S.tab === "ozet" && !S.tv) render();
+    });
   }
   // Sunucu taraflı Web Push aboneliği (panel kapalıyken de bildirim)
   async function subscribePush() {
@@ -123,6 +134,7 @@
     if (!S.me || S.me.role !== "parent") { logout(); throw new Error("Bu panel yalnız ebeveyn hesapları içindir."); }
     S.student = rows.find((r) => r.role === "student") || null;
     subscribePush();
+    registerDevice();
   }
 
   // ------------------------------------------------------------ çatı
@@ -136,6 +148,7 @@
   });
   async function render() {
     if (!S.session || !S.me) return renderLogin();
+    if (S.locked) return renderLock();
     if (!S.student) { $app.innerHTML = `<div class="center"><div class="card">Ailede öğrenci hesabı bulunamadı.</div></div>`; return; }
     const tab = (id, ico, label) => `<button class="tabbtn ${S.tab === id ? "on" : ""}" data-tab="${id}"><span>${ico}</span>${label}</button>`;
     $app.innerHTML = `
@@ -677,6 +690,7 @@
       <div class="printhead"><h1>${esc(S.student.display_name)} · ${S.student.grade}. sınıf</h1><div class="muted">ClasssRoom raporu · ${esc(fmtShort(ymd(since)))} – ${esc(fmtShort(today()))}</div></div>
       <div class="row noprint" style="gap:8px"><div class="seg wide grow">${[7, 30, 90].map((n) => `<button data-rd="${n}" class="${S.reportDays === n ? "on" : ""}">${n} gün</button>`).join("")}</div>
         <button class="btn" id="pdf" title="Yazdır / PDF olarak kaydet">${ic("printer")} PDF</button></div>
+      <button class="btn wide noprint" data-tv="analiz" style="margin-bottom:10px">${ic("search-check")} Yanlış analizi: tekrarlayan yanlışlar ve kavram yanılgıları</button>
       <div class="grid2">
         <div class="card stat"><div class="muted small">Çalışma</div><div class="big">${totalMin} dk</div><div class="muted small">günde ort. ${Math.round(totalMin / S.reportDays)} dk</div></div>
         <div class="card stat"><div class="muted small">Görev</div><div class="big">${doneT} / ${pastT}</div><div class="muted small">tamamlandı</div></div>
@@ -740,7 +754,7 @@
     await loadAsset(STU + "vendor/katex/katex.min.css", true);
     for (const f of ["vendor/marked.min.js", "vendor/purify.min.js", "vendor/katex/katex.min.js", "render.js"]) await loadAsset(STU + f);
     const b = await (await fetch(STU + "data/content.bundle.json", { cache: "no-cache" })).json();
-    S.lessons = b.lessons; S.setler = b.setler || [];
+    S.lessons = b.lessons; S.setler = b.setler || []; S.yanilgiKat = b.yanilgi_kategorileri || {};
     return S.lessons;
   }
   async function outcomeStats() {
@@ -793,6 +807,422 @@
     v.querySelectorAll("[data-code]").forEach((el) => (el.onclick = () => { S.dCode = el.dataset.code; S.dTab = "konu"; navPush(); viewDersler(v); window.scrollTo(0, 0); }));
   }
 
+  // ------------------------------------------------------------ UYGULAMA KİLİDİ (PIN + parmak izi)
+  const LOCK = "cr.parent.lock";
+  const lockCfg = () => { try { return JSON.parse(localStorage.getItem(LOCK)) || null; } catch (_) { return null; } };
+  const b64 = (u8) => btoa(String.fromCharCode(...new Uint8Array(u8))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const unb64 = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(s.length / 4) * 4, "=")), (c) => c.charCodeAt(0));
+  async function pinHash(pin, salt, iter) {
+    const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(pin), "PBKDF2", false, ["deriveBits"]);
+    return b64(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: unb64(salt), iterations: iter }, k, 256));
+  }
+  async function setPin(pin) {
+    const old = lockCfg() || {};
+    const salt = b64(crypto.getRandomValues(new Uint8Array(16))), iter = 150000;
+    localStorage.setItem(LOCK, JSON.stringify({ ...old, salt, iter, len: pin.length, hash: await pinHash(pin, salt, iter), after: old.after ?? 1 }));
+    localStorage.removeItem("cr.parent.lockfail");
+  }
+  async function checkPin(pin) { const c = lockCfg(); return !!c && (await pinHash(pin, c.salt, c.iter)) === c.hash; }
+  async function bioAvailable() {
+    try { return !!window.PublicKeyCredential && (await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()); } catch (_) { return false; }
+  }
+  async function bioRegister() {
+    const cred = await navigator.credentials.create({ publicKey: {
+      challenge: crypto.getRandomValues(new Uint8Array(32)), rp: { name: "ClasssRoom Ebeveyn" },
+      user: { id: crypto.getRandomValues(new Uint8Array(16)), name: S.me.display_name, displayName: S.me.display_name },
+      pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
+      authenticatorSelection: { authenticatorAttachment: "platform", userVerification: "required", residentKey: "discouraged" }, timeout: 60000 } });
+    const c = lockCfg(); c.cred = b64(cred.rawId); localStorage.setItem(LOCK, JSON.stringify(c));
+  }
+  async function bioVerify() {
+    const c = lockCfg(); if (!c?.cred) return false;
+    try {
+      const r = await navigator.credentials.get({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)),
+        allowCredentials: [{ type: "public-key", id: unb64(c.cred) }], userVerification: "required", timeout: 60000 } });
+      return !!r;
+    } catch (_) { return false; }
+  }
+  function renderLock() {
+    const c = lockCfg(); let pin = "";
+    $app.innerHTML = `<div class="center"><div class="card login lockbox">
+      <div class="lockic">${ic("lock")}</div><h1>Classs<span class="accent">Room</span></h1><p class="muted">Ebeveyn paneli kilitli</p>
+      <div class="pindots">${Array.from({ length: c.len }, () => "<i></i>").join("")}</div>
+      <p class="err" id="er"></p>
+      <div class="pinpad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button data-k="${n}">${n}</button>`).join("")}
+        <button data-k="bio" ${c.cred ? "" : "style='visibility:hidden'"} title="Parmak izi">${ic("fingerprint")}</button><button data-k="0">0</button><button data-k="del">${ic("delete")}</button></div>
+      <p class="center-t"><button class="link small" id="forgot">PIN'i unuttum (çıkış yap)</button></p></div></div>`;
+    const dots = [...$app.querySelectorAll(".pindots i")], er = $app.querySelector("#er");
+    const paint = () => dots.forEach((d, i) => d.classList.toggle("on", i < pin.length));
+    const unlock = () => { S.locked = false; localStorage.removeItem("cr.parent.lockfail"); render(); };
+    const tryBio = async () => { if (await bioVerify()) unlock(); };
+    $app.querySelectorAll("[data-k]").forEach((b) => (b.onclick = async () => {
+      const k = b.dataset.k;
+      if (k === "bio") return tryBio();
+      if (k === "del") pin = pin.slice(0, -1); else if (pin.length < c.len) pin += k;
+      paint();
+      if (pin.length === c.len) {
+        if (await checkPin(pin)) return unlock();
+        const f = +(localStorage.getItem("cr.parent.lockfail") || 0) + 1;
+        localStorage.setItem("cr.parent.lockfail", f);
+        pin = ""; paint();
+        if (f >= 5) { localStorage.removeItem("cr.parent.lockfail"); S.locked = false; logout(); toast("5 kez yanlış PIN: oturum kapatıldı. Şifrenle yeniden giriş yap.", true); return; }
+        er.textContent = `Yanlış PIN (${5 - f} hakkın kaldı)`;
+      }
+    }));
+    $app.querySelector("#forgot").onclick = () => {
+      if (!confirm("Oturum kapanacak; e-posta ve şifrenle yeniden girip yeni PIN belirlemen gerekecek. Devam?")) return;
+      localStorage.removeItem(LOCK); S.locked = false; logout();
+    };
+    if (c.cred) setTimeout(tryBio, 300);
+  }
+  function maybeLock() { if (S.session && S.me && lockCfg()?.hash) S.locked = true; }
+
+  // ------------------------------------------------------------ CİHAZ KİMLİĞİ
+  function deviceLabel() {
+    const ua = navigator.userAgent;
+    const os = /Windows/.test(ua) ? "Windows bilgisayar" : /Android/.test(ua) ? "Android telefon" : /iPhone|iPad/.test(ua) ? "iPhone/iPad" : /Mac OS/.test(ua) ? "Mac" : "Cihaz";
+    const br = /Edg/.test(ua) ? "Edge" : /SamsungBrowser/.test(ua) ? "Samsung İnternet" : /Firefox/.test(ua) ? "Firefox" : /Chrome/.test(ua) ? "Chrome" : "tarayıcı";
+    const app = matchMedia("(display-mode: standalone)").matches ? " (uygulama)" : "";
+    return `${os} · ${br}${app} · ${screen.width}×${screen.height}`;
+  }
+  function deviceId() {
+    let d = localStorage.getItem("cr.parent.device");
+    if (!d) { d = [...crypto.getRandomValues(new Uint8Array(16))].map((x) => x.toString(16).padStart(2, "0")).join(""); localStorage.setItem("cr.parent.device", d); }
+    return d;
+  }
+  function registerDevice() {
+    rest("rpc/register_device", { method: "POST", body: { p_device: deviceId(), p_label: deviceLabel() } }).catch(() => {});
+  }
+
+  // ------------------------------------------------------------ GÜVENLİK KARTI (Kontrol sekmesi)
+  const TBL = { controls: "Kontrol ayarları", tasks: "Görev", reward_items: "Ödül", school_grades: "Okul notu" };
+  const FIELD = { daily_limit_min: "günlük süre", allowed_from: "başlangıç saati", allowed_until: "bitiş saati", allow_free_study: "serbest çalışma",
+    show_answers: "çözümleri göster", auto_review: "otomatik tekrar", reward_goal_tasks: "ödül hedefi", reward_text: "ödül", reminder_on: "hatırlatma",
+    reminder_time: "hatırlatma saati", focus_min: "odak süresi", break_min: "mola", vacation_from: "tatil başlangıcı", vacation_until: "tatil bitişi",
+    vacation_limit_min: "tatil süresi", weekly_mini: "cuma denemesi", due_date: "gün", kind: "tür", outcome_code: "konu", duration_min: "süre",
+    question_count: "soru sayısı", note: "not", subject: "ders", title: "ad", cost: "puan", active: "aktif", score: "puan", term: "dönem" };
+  function auditText(a) {
+    const what = TBL[a.tbl] || a.tbl, ch = a.changes || {};
+    if (a.op === "update") {
+      const parts = Object.entries(ch).slice(0, 4).map(([k, [o, n]]) => `${FIELD[k] || k}: ${fmtVal(o)} → ${fmtVal(n)}`);
+      return `${what} değiştirildi — ${parts.join(", ")}${Object.keys(ch).length > 4 ? "…" : ""}`;
+    }
+    const verb = a.op === "insert" ? "eklendi" : "silindi";
+    if (a.tbl === "tasks") return `${what} ${verb}: ${ch.due_date ? fmtShort(ch.due_date) : ""} ${KIND[ch.kind] || ""} ${ch.outcome_code || ch.subject || ""}`;
+    if (a.tbl === "reward_items") return `${what} ${verb}: ${ch.title || ""} (${ch.cost || "?"} puan)`;
+    if (a.tbl === "school_grades") return `${what} ${verb}${ch.score != null ? ": " + ch.score : ""}`;
+    return `${what} ${verb}`;
+  }
+  const fmtVal = (v) => v === null || v === undefined || v === "" ? "—" : v === true ? "açık" : v === false ? "kapalı" : typeof v === "string" && /^\d\d:\d\d:\d\d$/.test(v) ? v.slice(0, 5) : String(v);
+  async function renderSecurity(box) {
+    const [people, devs, evs, aud] = await Promise.all([
+      rest(`profiles?select=id,role,display_name`),
+      rest(`app_devices?select=user_id,device_id,label,first_seen,last_seen&order=last_seen.desc`).catch(() => []),
+      rest(`security_events?select=at,kind,detail&order=at.desc&limit=10`).catch(() => []),
+      rest(`audit_log?select=at,actor,actor_role,tbl,op,changes&student_id=eq.${sid()}&order=at.desc&limit=30`).catch(() => [])]);
+    const nm = (id) => people.find((p) => p.id === id)?.display_name || "?";
+    const c = lockCfg(), bio = await bioAvailable();
+    box.innerHTML = `
+      <div><b>${ic("lock")} Uygulama kilidi</b>
+        <div class="muted small">${c?.hash ? `Açık · ${c.len} haneli PIN${c.cred ? " + parmak izi" : ""} · ${c.after === 0 ? "her açılışta" : `${c.after} dk arka planda kalınca`} kilitlenir` : "Kapalı. Telefon başkasının eline geçerse panel açık kalır."}</div>
+        <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px">
+          <button class="btn sm ${c?.hash ? "" : "primary"}" id="lpin">${c?.hash ? "PIN'i değiştir" : "PIN belirle"}</button>
+          ${c?.hash && bio && !c.cred ? `<button class="btn sm" id="lbio">${ic("fingerprint")} Parmak izi ekle</button>` : ""}
+          ${c?.cred ? `<button class="btn sm" id="lbioff">Parmak izini kaldır</button>` : ""}
+          ${c?.hash ? `<select id="lafter" class="sm">${[[0, "Her açılışta"], [1, "1 dk sonra"], [5, "5 dk sonra"], [15, "15 dk sonra"]].map(([m, t]) => `<option value="${m}" ${c.after === m ? "selected" : ""}>${t}</option>`).join("")}</select>
+            <button class="btn sm danger" id="loff">Kilidi kapat</button>` : ""}</div></div>
+      <hr>
+      <div><b>${ic("smartphone")} Ebeveyn panelinin açık olduğu cihazlar</b>
+        ${devs.map((d) => `<div class="row small" style="margin-top:6px"><span class="grow">${esc(d.label || "Cihaz")}${d.device_id === deviceId() ? ` <span class="pill ok">bu cihaz</span>` : ""}<br>
+          <span class="muted">${esc(nm(d.user_id))} · ilk ${esc(ago(d.first_seen))} · son ${esc(ago(d.last_seen))}</span></span></div>`).join("") || `<div class="muted small">Henüz kayıt yok.</div>`}
+        <p class="muted small">Tanımadığın bir cihaz görürsen ya da "yeni cihazdan giriş" bildirimi gelirse: önce <b>Tüm cihazlardan çıkış</b>, sonra <b>Şifre değiştir</b>.</p>
+        <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm danger" id="glo">Tüm cihazlardan çıkış</button><button class="btn sm" id="pw">Şifre değiştir</button></div></div>
+      ${evs.length ? `<hr><div><b>${ic("shield-alert")} Güvenlik olayları</b>${evs.map((e) => `<div class="small" style="margin-top:6px"><b>${e.kind === "yeni_cihaz" ? "Yeni cihazdan giriş" : "Öğrenci hesabından değişiklik"}</b> · <span class="muted">${esc(ago(e.at))}</span><br>
+        <span class="muted">${esc(e.detail?.name || "")}${e.detail?.role === "parent" ? " (ebeveyn)" : e.detail?.role === "student" ? " (öğrenci)" : ""} ${esc(e.detail?.label || e.detail?.tbl || (e.detail?.ua || "").slice(0, 60))}</span></div>`).join("")}</div>` : ""}
+      <hr>
+      <details><summary><b>${ic("history")} Son değişiklikler (${aud.length})</b></summary>
+        ${aud.map((a) => `<div class="small" style="margin-top:6px"><span class="${a.actor_role === "student" ? "badtext" : ""}"><b>${esc(a.actor ? nm(a.actor) : "Sistem (otomatik)")}</b></span> · <span class="muted">${esc(ago(a.at))}</span><br>${esc(auditText(a))}</div>`).join("") || `<div class="muted small">Kayıt yok.</div>`}
+      </details>`;
+    const q = (s) => box.querySelector(s);
+    q("#lpin").onclick = () => pinSheet(() => renderSecurity(box));
+    if (q("#lbio")) q("#lbio").onclick = async () => { try { await bioRegister(); toast("Parmak izi eklendi"); } catch (e) { toast("Parmak izi eklenemedi: " + (e.message || e.name), true); } renderSecurity(box); };
+    if (q("#lbioff")) q("#lbioff").onclick = () => { const x = lockCfg(); delete x.cred; localStorage.setItem(LOCK, JSON.stringify(x)); renderSecurity(box); };
+    if (q("#lafter")) q("#lafter").onchange = (e) => { const x = lockCfg(); x.after = +e.target.value; localStorage.setItem(LOCK, JSON.stringify(x)); toast("Kaydedildi"); };
+    if (q("#loff")) q("#loff").onclick = async () => {
+      const p = prompt("Kilidi kapatmak için mevcut PIN:"); if (p === null) return;
+      if (!(await checkPin(p))) return toast("PIN yanlış", true);
+      localStorage.removeItem(LOCK); toast("Kilit kapatıldı"); renderSecurity(box);
+    };
+    q("#glo").onclick = async () => {
+      if (!confirm("Senin hesabın bu cihaz dahil TÜM cihazlarda kapanacak. Sonra şifrenle yeniden girmen gerekir. Devam?")) return;
+      try { await fetch(`${CFG.url}/auth/v1/logout?scope=global`, { method: "POST", headers: { apikey: CFG.anonKey, Authorization: `Bearer ${await token()}` } }); } catch (_) {}
+      logout(); toast("Tüm cihazlardan çıkış yapıldı. Şimdi şifreni değiştirmeni öneririm.");
+    };
+    q("#pw").onclick = () => passwordSheet();
+  }
+  function pinSheet(done) {
+    $sheet.innerHTML = `<div class="sheet-bg"></div><div class="sheet-body">
+      <div class="row"><h2 class="grow">PIN belirle</h2><button class="icon" data-x>${ic("x")}</button></div>
+      <form id="pf" class="stack">
+        <label>Yeni PIN (4–6 rakam)<input name="a" type="password" inputmode="numeric" pattern="[0-9]{4,6}" minlength="4" maxlength="6" autocomplete="off" required></label>
+        <label>Tekrar<input name="b" type="password" inputmode="numeric" pattern="[0-9]{4,6}" minlength="4" maxlength="6" autocomplete="off" required></label>
+        <p class="muted small">Oğlunun bilmediği, doğum tarihi gibi tahmin edilemeyen bir PIN seç. PIN bu telefonda saklanır; diğer ebeveyn kendi telefonunda ayrı belirler.</p>
+        <p class="err" id="per"></p><button class="btn primary">Kaydet</button></form></div>`;
+    $sheet.classList.remove("hidden");
+    const close = () => $sheet.classList.add("hidden");
+    $sheet.querySelector(".sheet-bg").onclick = close; $sheet.querySelector("[data-x]").onclick = close;
+    $sheet.querySelector("#pf").onsubmit = async (ev) => {
+      ev.preventDefault(); const f = ev.target;
+      if (f.a.value !== f.b.value) { $sheet.querySelector("#per").textContent = "PIN'ler aynı değil."; return; }
+      if (/^(\d)\1+$/.test(f.a.value) || "0123456789".includes(f.a.value) || "9876543210".includes(f.a.value)) { $sheet.querySelector("#per").textContent = "Çok kolay bir PIN; başka bir tane seç."; return; }
+      await setPin(f.a.value); close(); toast("PIN kaydedildi; uygulama kilidi açık"); done?.();
+    };
+  }
+  function passwordSheet() {
+    $sheet.innerHTML = `<div class="sheet-bg"></div><div class="sheet-body">
+      <div class="row"><h2 class="grow">Şifre değiştir</h2><button class="icon" data-x>${ic("x")}</button></div>
+      <form id="pwf" class="stack">
+        <label>Yeni şifre (en az 8 karakter)<input name="a" type="password" autocomplete="new-password" minlength="8" required></label>
+        <label>Tekrar<input name="b" type="password" autocomplete="new-password" minlength="8" required></label>
+        <p class="err" id="pwe"></p><button class="btn primary">Şifreyi değiştir</button></form></div>`;
+    $sheet.classList.remove("hidden");
+    const close = () => $sheet.classList.add("hidden");
+    $sheet.querySelector(".sheet-bg").onclick = close; $sheet.querySelector("[data-x]").onclick = close;
+    $sheet.querySelector("#pwf").onsubmit = async (ev) => {
+      ev.preventDefault(); const f = ev.target, er = $sheet.querySelector("#pwe");
+      if (f.a.value !== f.b.value) { er.textContent = "Şifreler aynı değil."; return; }
+      const r = await fetch(`${CFG.url}/auth/v1/user`, { method: "PUT", headers: { apikey: CFG.anonKey, Authorization: `Bearer ${await token()}`, "Content-Type": "application/json" }, body: JSON.stringify({ password: f.a.value }) });
+      if (!r.ok) { const j = await r.json().catch(() => ({})); er.textContent = j.msg || j.message || "Değiştirilemedi (yakın zamanda giriş yapmış olmak gerekebilir)."; return; }
+      close(); toast("Şifre değiştirildi");
+    };
+  }
+
+  // ------------------------------------------------------------ OKUL NOTLARI / KARNE
+  const YEAR = "2026-2027";
+  const DEF_COURSES = [["Türkçe", 5, "turkce"], ["Matematik", 5, "matematik"], ["Fen Bilimleri", 4, "fen"], ["Sosyal Bilgiler", 3, "sosyal"],
+    ["İngilizce", 4, "ingilizce"], ["Din Kültürü ve Ahlak Bilgisi", 2, "din"], ["Görsel Sanatlar", 1, null], ["Müzik", 1, null],
+    ["Beden Eğitimi ve Spor", 2, null], ["Teknoloji ve Tasarım", 2, null]];
+  const GKIND = { yazili: "Yazılı", performans: "Performans", proje: "Proje", etkinlik: "Ders etkinliği" };
+  const GORD = { yazili: 0, performans: 1, proje: 2, etkinlik: 3 };
+  const curTerm = () => { const d = today(); return d >= "2027-01-23" && d < "2027-09-01" ? 2 : 1; };
+  function karneCalc(courses, grades, term) {
+    const rows = courses.map((c) => {
+      const g = grades.filter((x) => x.course_id === c.id && x.term === term).sort((a, b) => (GORD[a.kind] - GORD[b.kind]) || (a.taken_on || "~").localeCompare(b.taken_on || "~"));
+      const sc = g.filter((x) => x.score != null).map((x) => +x.score);
+      return { c, g, sum: sc.reduce((a, b) => a + b, 0), k: sc.length, rem: g.length - sc.length, avg: sc.length ? sc.reduce((a, b) => a + b, 0) / sc.length : null };
+    });
+    const used = rows.filter((r) => r.k && r.c.hours > 0), H = used.reduce((a, r) => a + r.c.hours, 0);
+    const avg = H ? used.reduce((a, r) => a + r.avg * r.c.hours, 0) / H : null;
+    const P = rows.filter((r) => r.k + r.rem > 0 && r.c.hours > 0), HP = P.reduce((a, r) => a + r.c.hours, 0);
+    const A = HP ? P.reduce((a, r) => a + (r.c.hours * r.sum) / (r.k + r.rem), 0) / HP : 0;
+    const B = HP ? P.reduce((a, r) => a + (r.c.hours * r.rem) / (r.k + r.rem), 0) / HP : 0;
+    const need = (T) => (B > 0 ? (T - A) / B : null);
+    return { rows, avg, need, remaining: rows.reduce((a, r) => a + r.rem, 0), missing: rows.filter((r) => r.c.hours > 0 && !r.k).length };
+  }
+  const belge = (x) => (x == null ? "" : x >= 85 ? "Takdir" : x >= 70 ? "Teşekkür" : "");
+  const f2 = (x) => (x == null ? "—" : x.toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+  async function viewKarne(box) {
+    box.innerHTML = `<div class="muted center">Yükleniyor…</div>`;
+    const [courses, grades, exams, st] = await Promise.all([
+      rest(`school_courses?select=id,name,hours,app_subject,sort&student_id=eq.${sid()}&year=eq.${YEAR}&order=sort,name`),
+      rest(`school_grades?select=id,course_id,term,kind,score,taken_on,exam_id,note&student_id=eq.${sid()}&order=taken_on.nullslast`),
+      rest(`school_exams?select=id,exam_date,subject,title,outcome_codes&student_id=eq.${sid()}&order=exam_date`).catch(() => []),
+      outcomeStats()]);
+    S.karneTerm ||= curTerm();
+    const term = S.karneTerm;
+    if (!courses.length) {
+      box.innerHTML = `<div class="card"><b>${ic("graduation-cap")} Okul notları</b><p class="small">Yazılı ve performans notlarını girersen dönem ortalamasını, takdir/teşekkür durumunu ve hedefe ulaşmak için kalan sınavlardan gereken notu hesaplarım.</p>
+        <button class="btn primary" id="kdef">7. sınıf derslerini ekle</button><p class="muted small">Türkçe 5, Matematik 5, Fen 4, Sosyal 3, İngilizce 4, Din 2, Görsel Sanatlar 1, Müzik 1, Beden 2, Teknoloji-Tasarım 2 saat. Seçmeli derslerini sonra ekleyebilirsin.</p></div>`;
+      box.querySelector("#kdef").onclick = async () => {
+        await rest("school_courses", { method: "POST", prefer: "return=minimal", body: DEF_COURSES.map(([name, hours, app], i) => ({ student_id: sid(), year: YEAR, name, hours, app_subject: app, sort: i })) });
+        viewKarne(box);
+      };
+      return;
+    }
+    const K = karneCalc(courses, grades, term);
+    const other = karneCalc(courses, grades, term === 1 ? 2 : 1);
+    const yearAvg = K.avg != null && other.avg != null ? (K.avg + other.avg) / 2 : null;
+    const subjRate = (subj) => { let ok = 0, n = 0; for (const [code, x] of Object.entries(st.by)) if (outcome(code)?.subject === subj) { ok += x.ok; n += x.n; } return n >= 5 ? Math.round((ok / n) * 100) : null; };
+    const needTxt = (T, name) => {
+      const x = K.need(T);
+      if (K.avg != null && K.remaining === 0) return "";
+      if (x == null) return `<div class="small muted">${name}: kalan sınav planlanmamış. "Sınav planla" ile ekle.</div>`;
+      if (x <= 0) return `<div class="small"><span class="pill ok">${name}</span> kalan sınavlardan ne alsa da ortalama ${T}'in üstünde kalır.</div>`;
+      if (x > 100) return `<div class="small"><span class="pill bad">${name}</span> kalan ${K.remaining} sınavda 100 alsa bile yetişmez.</div>`;
+      return `<div class="small"><span class="pill ${x >= 90 ? "mid" : "ok"}">${name}</span> kalan ${K.remaining} sınavın ortalaması en az <b>${Math.ceil(x)}</b> olmalı.</div>`;
+    };
+    box.innerHTML = `
+      <div class="seg">${[1, 2].map((t) => `<button data-kt="${t}" class="${t === term ? "on" : ""}">${t}. dönem</button>`).join("")}</div>
+      <div class="card"><div class="row"><div class="grow"><div class="muted small">${term}. dönem ağırlıklı ortalama</div><div class="big">${f2(K.avg)}</div></div>
+        ${belge(K.avg) ? `<span class="pill ${K.missing ? "mid" : "ok"} big2">${belge(K.avg)}${K.missing ? " düzeyinde (şimdilik)" : ""}</span>` : ""}</div>
+        ${K.missing ? `<div class="muted small">${K.missing} dersin henüz notu yok; ortalama girilen derslerden hesaplandı.</div>` : ""}
+        ${needTxt(85, "Takdir")}${needTxt(70, "Teşekkür")}
+        ${yearAvg != null ? `<div class="small" style="margin-top:6px">Yıl sonu (iki dönem ortalaması): <b>${f2(yearAvg)}</b> ${belge(yearAvg)}</div>` : ""}
+        <p class="muted small">Ders puanı = o dersteki yazılı ve performans notlarının ortalaması; dönem ortalaması haftalık ders saatine göre ağırlıklı. e-Okul ile küçük yuvarlama farkı olabilir; belge için devamsızlık ve davranış şartları da aranır.</p>
+        <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm" id="kplan">${ic("calendar-plus")} Sınav planla</button><button class="btn sm" id="kcadd">${ic("plus")} Ders ekle</button></div></div>
+      <div class="stack">${K.rows.map((r) => {
+        const rate = r.c.app_subject ? subjRate(r.c.app_subject) : null;
+        return `<div class="card"><div class="row"><b class="grow">${esc(r.c.name)} <span class="muted small">· ${r.c.hours} saat</span></b>
+            <span class="pill ${r.avg == null ? "" : r.avg >= 85 ? "ok" : r.avg >= 70 ? "mid" : "bad"}">${r.avg == null ? "not yok" : f2(r.avg)}</span>
+            <button class="icon sm" data-kc="${r.c.id}" title="Ders ayarı">${ic("settings-2")}</button></div>
+          <div class="chips wrap">${r.g.map((x) => `<button class="chip ${x.score == null ? "" : "on"}" data-kg="${x.id}">${GKIND[x.kind]}${x.taken_on ? " · " + esc(fmtShort(x.taken_on)) : ""}: <b>${x.score == null ? "—" : +x.score}</b></button>`).join("")}
+            <button class="chip" data-kn="${r.c.id}">${ic("plus")} not</button></div>
+          ${rate != null ? `<div class="muted small">Uygulamada bu derste son sonuç: %${rate} doğru${r.avg != null ? (Math.abs(rate - r.avg) >= 15 ? (rate > r.avg ? " · uygulamada daha iyi; sınav kaygısı ya da soru tipi farkı olabilir" : " · okulda daha iyi; uygulamadaki soruları zor buluyor olabilir") : "") : ""}</div>` : ""}</div>`; }).join("")}</div>`;
+    box.querySelectorAll("[data-kt]").forEach((b) => (b.onclick = () => { S.karneTerm = +b.dataset.kt; viewKarne(box); }));
+    box.querySelectorAll("[data-kn]").forEach((b) => (b.onclick = () => gradeSheet({ course_id: b.dataset.kn, term, kind: "yazili" }, courses, exams, () => viewKarne(box))));
+    box.querySelectorAll("[data-kg]").forEach((b) => (b.onclick = () => gradeSheet(grades.find((x) => x.id === b.dataset.kg), courses, exams, () => viewKarne(box))));
+    box.querySelectorAll("[data-kc]").forEach((b) => (b.onclick = () => courseSheet(courses.find((x) => x.id === b.dataset.kc), () => viewKarne(box))));
+    box.querySelector("#kcadd").onclick = () => courseSheet({ name: "", hours: 1, app_subject: null }, () => viewKarne(box));
+    box.querySelector("#kplan").onclick = async () => {
+      const add = [];
+      for (const r of K.rows) {
+        if (r.c.hours <= 0) continue;
+        const y = r.g.filter((x) => x.kind === "yazili").length, p = r.g.filter((x) => x.kind === "performans").length;
+        const wantY = r.c.app_subject ? 2 : 0, wantP = 1;
+        for (let i = y; i < wantY; i++) add.push({ student_id: sid(), course_id: r.c.id, term, kind: "yazili", score: null });
+        for (let i = p; i < wantP; i++) add.push({ student_id: sid(), course_id: r.c.id, term, kind: "performans", score: null });
+      }
+      if (!add.length) return toast("Her derste plan zaten var");
+      await rest("school_grades", { method: "POST", prefer: "return=minimal", body: add });
+      toast(`${add.length} planlı sınav/etkinlik eklendi (notu boş)`); viewKarne(box);
+    };
+  }
+  function gradeSheet(g, courses, exams, done) {
+    const c = courses.find((x) => x.id === g.course_id);
+    const ex = exams.filter((e) => !c?.app_subject || e.subject === c.app_subject);
+    $sheet.innerHTML = `<div class="sheet-bg"></div><div class="sheet-body">
+      <div class="row"><h2 class="grow">${esc(c?.name || "Not")}</h2><button class="icon" data-x>${ic("x")}</button></div>
+      <form id="gf" class="stack">
+        <div class="grid2"><label>Tür<select name="kind">${Object.entries(GKIND).map(([k, t]) => `<option value="${k}" ${k === g.kind ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+          <label>Dönem<select name="term"><option value="1" ${g.term === 1 ? "selected" : ""}>1. dönem</option><option value="2" ${g.term === 2 ? "selected" : ""}>2. dönem</option></select></label></div>
+        <div class="grid2"><label>Puan (boş = henüz olmadı)<input name="score" type="number" min="0" max="100" step="0.01" inputmode="decimal" value="${g.score ?? ""}"></label>
+          <label>Tarih<input name="taken_on" type="date" value="${esc(g.taken_on || "")}"></label></div>
+        ${ex.length ? `<label>Uygulamadaki yazılı kaydı<select name="exam_id"><option value="">—</option>${ex.map((e) => `<option value="${e.id}" ${e.id === g.exam_id ? "selected" : ""}>${esc(fmtShort(e.exam_date))} · ${esc(e.title)}</option>`).join("")}</select></label>` : ""}
+        <label>Not<input name="note" maxlength="200" value="${esc(g.note || "")}"></label>
+        <div class="row" style="gap:6px">${g.id ? `<button type="button" class="btn danger" id="gdel">Sil</button>` : ""}<span class="grow"></span><button class="btn primary">Kaydet</button></div>
+      </form></div>`;
+    $sheet.classList.remove("hidden");
+    const close = () => $sheet.classList.add("hidden");
+    $sheet.querySelector(".sheet-bg").onclick = close; $sheet.querySelector("[data-x]").onclick = close;
+    const f = $sheet.querySelector("#gf");
+    f.onsubmit = async (ev) => {
+      ev.preventDefault();
+      const body = { kind: f.kind.value, term: +f.term.value, score: f.score.value === "" ? null : +f.score.value, taken_on: f.taken_on.value || null,
+        exam_id: f.exam_id?.value || null, note: f.note.value.trim() || null };
+      try {
+        if (g.id) await rest(`school_grades?id=eq.${g.id}`, { method: "PATCH", prefer: "return=minimal", body });
+        else await rest("school_grades", { method: "POST", prefer: "return=minimal", body: { ...body, student_id: sid(), course_id: g.course_id } });
+        close(); done();
+      } catch (e) { toast(e.message, true); }
+    };
+    if (g.id) $sheet.querySelector("#gdel").onclick = async () => { if (!confirm("Bu not silinsin mi?")) return; await rest(`school_grades?id=eq.${g.id}`, { method: "DELETE", prefer: "return=minimal" }); close(); done(); };
+  }
+  function courseSheet(c, done) {
+    const subjects = S.data.curricula.filter((x) => x.grade === S.student.grade);
+    $sheet.innerHTML = `<div class="sheet-bg"></div><div class="sheet-body">
+      <div class="row"><h2 class="grow">${c.id ? "Ders ayarı" : "Ders ekle"}</h2><button class="icon" data-x>${ic("x")}</button></div>
+      <form id="cf2" class="stack">
+        <label>Ders adı<input name="name" maxlength="60" required value="${esc(c.name)}" placeholder="ör. Seçmeli Matematik Uygulamaları"></label>
+        <div class="grid2"><label>Haftalık ders saati<input name="hours" type="number" min="0" max="10" value="${c.hours}"></label>
+          <label>Uygulamadaki ders<select name="app"><option value="">—</option>${subjects.map((s) => `<option value="${s.subject}" ${s.subject === c.app_subject ? "selected" : ""}>${esc(s.subject_name)}</option>`).join("")}</select></label></div>
+        <p class="muted small">Saat 0 olan ders ortalamaya katılmaz (ör. notla değerlendirilmeyen dersler).</p>
+        <div class="row" style="gap:6px">${c.id ? `<button type="button" class="btn danger" id="cdel">Dersi sil</button>` : ""}<span class="grow"></span><button class="btn primary">Kaydet</button></div>
+      </form></div>`;
+    $sheet.classList.remove("hidden");
+    const close = () => $sheet.classList.add("hidden");
+    $sheet.querySelector(".sheet-bg").onclick = close; $sheet.querySelector("[data-x]").onclick = close;
+    const f = $sheet.querySelector("#cf2");
+    f.onsubmit = async (ev) => {
+      ev.preventDefault();
+      const body = { name: f.name.value.trim(), hours: +f.hours.value, app_subject: f.app.value || null };
+      try {
+        if (c.id) await rest(`school_courses?id=eq.${c.id}`, { method: "PATCH", prefer: "return=minimal", body });
+        else await rest("school_courses", { method: "POST", prefer: "return=minimal", body: { ...body, student_id: sid(), year: YEAR, sort: 50 } });
+        close(); done();
+      } catch (e) { toast(e.message.includes("duplicate") ? "Bu adla ders zaten var" : e.message, true); }
+    };
+    if (c.id) $sheet.querySelector("#cdel").onclick = async () => { if (!confirm("Ders ve bu dersin tüm notları silinsin mi?")) return; await rest(`school_courses?id=eq.${c.id}`, { method: "DELETE", prefer: "return=minimal" }); close(); done(); };
+  }
+
+  // ------------------------------------------------------------ YANLIŞ ANALİZİ
+  const ETAGS = { islem: "İşlem hatası", kavram: "Kavram eksiği", dikkat: "Dikkatsizlik", anlama: "Soruyu anlamama" };
+  async function viewAnaliz(v) {
+    v.innerHTML = `<div class="muted center">Analiz hazırlanıyor…</div>`;
+    const days = S.anDays || 60;
+    const since = new Date(Date.now() - days * 864e5).toISOString();
+    const [att, stRows] = await Promise.all([
+      rest(`attempts?select=outcome_code,question_id,chosen,correct,spent_sec,hint_used,answered_at,task_id&student_id=eq.${sid()}&answered_at=gte.${since}&order=answered_at&limit=5000`),
+      rest(`student_state?select=key,value&student_id=eq.${sid()}`).catch(() => []), loadLessons()]);
+    const Q = questionMap(), YC = S.yanilgiKat || {};
+    const etags = Object.fromEntries(stRows.map((r) => [r.key, r.value || {}])).etags || {};
+    const wrong = att.filter((a) => !a.correct);
+    // soru bazında geçmiş
+    const hist = {};
+    for (const a of att) (hist[a.question_id] ||= []).push(a);
+    const repeat = Object.entries(hist).filter(([, h]) => h.filter((a) => !a.correct).length >= 2)
+      .map(([id, h]) => ({ id, h, wrongs: h.filter((a) => !a.correct).length, fixed: h[h.length - 1].correct, oc: h[0].outcome_code }))
+      .sort((a, b) => Number(a.fixed) - Number(b.fixed) || b.wrongs - a.wrongs);
+    const fast = wrong.filter((a) => a.chosen && a.spent_sec > 0 && a.spent_sec < 15);
+    const slow = wrong.filter((a) => a.spent_sec >= 120);
+    const hintWrong = wrong.filter((a) => a.hint_used > 0);
+    const blank = wrong.filter((a) => !a.chosen);
+    // yanılgılar
+    const yan = {};
+    for (const a of wrong) {
+      const y = Q[a.question_id]?.yanilgi?.[a.chosen]; if (!y) continue;
+      const [kat, acik] = y;
+      const x = (yan[kat] ||= { n: 0, ex: [], codes: new Set() }); x.n++; x.codes.add(a.outcome_code);
+      if (x.ex.length < 3 && !x.ex.includes(acik)) x.ex.push(acik);
+    }
+    const yanList = Object.entries(yan).sort((a, b) => b[1].n - a[1].n);
+    const labeled = wrong.filter((a) => Q[a.question_id]?.yanilgi?.[a.chosen]).length;
+    // zorluğa göre
+    const byZ = { 1: { ok: 0, n: 0 }, 2: { ok: 0, n: 0 }, 3: { ok: 0, n: 0 } };
+    for (const a of att) { const z = Q[a.question_id]?.zorluk; if (byZ[z]) { byZ[z].n++; if (a.correct) byZ[z].ok++; } }
+    const tagC = {}; for (const [qid, x] of Object.entries(etags)) if (x?.t && ETAGS[x.t] && hist[qid]) tagC[x.t] = (tagC[x.t] || 0) + 1;
+    const pc = (a, b) => (b ? Math.round((a / b) * 100) : 0);
+    // öneriler
+    const tips = [];
+    if (wrong.length >= 5 && fast.length / wrong.length >= 0.3) tips.push(`Yanlışlarının %${pc(fast.length, wrong.length)}'i 15 saniyeden kısa sürede verilmiş: soruyu tam okumadan işaretliyor olabilir. "Önce soruyu iki kez oku" kuralı işe yarar.`);
+    if (byZ[1].n >= 6 && pc(byZ[1].ok, byZ[1].n) < 70) tips.push(`Kolay sorularda başarı %${pc(byZ[1].ok, byZ[1].n)}: temel kavramlarda eksik var; konu anlatımını ve kartları tekrar etmesi iyi olur.`);
+    if (byZ[3].n >= 6 && pc(byZ[3].ok, byZ[3].n) < 40 && pc(byZ[1].ok, byZ[1].n) >= 75) tips.push("Temel iyi, zor sorularda zorlanıyor: çok adımlı örnek çözümleri birlikte incelemek faydalı olur.");
+    if (repeat.filter((r) => !r.fixed).length) tips.push(`${repeat.filter((r) => !r.fixed).length} soruyu birden fazla kez yanlış yapmış ve hâlâ düzeltmemiş; aşağıdaki listedeki konulara tekrar görevi verilebilir.`);
+    if (hintWrong.length >= 3) tips.push(`${hintWrong.length} soruda ipucuna rağmen yanlış: bu konularda kavram eksiği var.`);
+    if (yanList[0] && yanList[0][1].n >= 2) tips.push(`En sık yanılgı: ${YC[yanList[0][0]] || yanList[0][0]} (${yanList[0][1].n} kez).`);
+    v.innerHTML = `
+      <button class="link" id="back">‹ Geri</button>
+      <h1 style="font-size:1.25rem">${ic("search-check")} Yanlış analizi</h1>
+      <div class="seg">${[30, 60, 180].map((n) => `<button data-ad="${n}" class="${days === n ? "on" : ""}">${n} gün</button>`).join("")}</div>
+      ${!att.length ? `<div class="card muted">Bu dönemde soru çözülmemiş.</div>` : `
+      <div class="grid2">
+        <div class="card stat"><div class="muted small">Çözülen / yanlış</div><div class="big">${att.length} / <span style="color:var(--bad)">${wrong.length}</span></div><div class="muted small">%${pc(att.length - wrong.length, att.length)} doğru</div></div>
+        <div class="card stat"><div class="muted small">Tekrarlayan yanlış</div><div class="big">${repeat.length}</div><div class="muted small">${repeat.filter((r) => r.fixed).length} tanesini sonra düzeltti</div></div>
+      </div>
+      ${tips.length ? `<div class="card"><b>${ic("lightbulb")} Ne görüyorum?</b><ul class="small">${tips.map((t) => `<li>${esc(t)}</li>`).join("")}</ul></div>` : ""}
+      <div class="card"><b>${ic("brain")} Kavram yanılgıları</b>
+        ${yanList.length ? yanList.map(([k, x]) => `<div style="margin-top:8px"><div class="row small"><b class="grow">${esc(YC[k] || k)}</b><span class="pill bad">${x.n}</span></div>
+          <div class="muted small">${[...x.codes].map((c) => esc(outcome(c)?.title || c)).join(" · ")}</div>
+          <ul class="small">${x.ex.map((e) => `<li>${esc(e)}</li>`).join("")}</ul></div>`).join("")
+          : `<div class="muted small">${labeled ? "Etiketli sorulardaki yanlışlarda belirgin bir yanılgı yok." : "Bu dönemdeki yanlışlar henüz yanılgı etiketi olmayan sorularda."}</div>`}
+        <p class="muted small">Yanlış şıkların ne anlama geldiği soru soru etiketlendi (şimdilik Matematik; diğer dersler ekleniyor). ${labeled}/${wrong.length} yanlış etiketli soruda.</p></div>
+      <div class="card"><b>${ic("timer")} Nasıl yanlış yapıyor?</b>
+        <div class="row small" style="margin-top:6px"><span class="grow">Çok hızlı (&lt;15 sn) — dikkatsizlik işareti</span><b>${fast.length}</b></div>
+        <div class="row small"><span class="grow">Uzun uğraşıp (&gt;2 dk) yanlış — zorlanma</span><b>${slow.length}</b></div>
+        <div class="row small"><span class="grow">İpucu aldığı hâlde yanlış — kavram eksiği</span><b>${hintWrong.length}</b></div>
+        <div class="row small"><span class="grow">Boş bıraktı</span><b>${blank.length}</b></div>
+        ${Object.keys(tagC).length ? `<div class="muted small" style="margin-top:6px">Kendi işaretlediği hata türleri: ${Object.entries(tagC).map(([k, n]) => `${ETAGS[k]} ${n}`).join(" · ")}</div>` : ""}
+        <div class="muted small" style="margin-top:6px">Zorluğa göre doğru: ${[[1, "kolay"], [2, "orta"], [3, "zor"]].map(([z, t]) => `${t} ${byZ[z].n ? "%" + pc(byZ[z].ok, byZ[z].n) + " (" + byZ[z].n + ")" : "—"}`).join(" · ")}</div></div>
+      <h2>${ic("repeat")} Tekrar tekrar yanlış yaptığı sorular</h2>
+      <div class="stack">${repeat.slice(0, 20).map((r) => { const q = Q[r.id];
+        return `<div class="card"><div class="row small"><b class="grow">${esc(outcome(r.oc)?.title || r.oc)}</b><span class="pill ${r.fixed ? "ok" : "bad"}">${r.wrongs} kez yanlış${r.fixed ? " · sonra doğru" : ""}</span></div>
+          ${q ? `<div class="small prose">${md(q.soru)}</div><div class="muted small">İşaretledikleri: ${r.h.map((a) => a.chosen || "boş").join(" → ")} · doğru: ${q.dogru}</div>` : `<div class="muted small">${esc(r.id)}</div>`}
+          <button class="link small" data-rv="${esc(r.oc)}">${ic("plus")} Bu konuya tekrar görevi ver</button></div>`; }).join("") || `<div class="card muted">Aynı soruyu iki kez yanlış yaptığı olmamış.</div>`}</div>`}`;
+    v.querySelector("#back").onclick = () => { if ((history.state?.d || 0) > 0) history.back(); else { S.tv = null; render(); } };
+    v.querySelectorAll("[data-ad]").forEach((b) => (b.onclick = () => { S.anDays = +b.dataset.ad; viewAnaliz(v); }));
+    v.querySelectorAll("[data-rv]").forEach((b) => (b.onclick = () => { const o = outcome(b.dataset.rv);
+      editTask({ due_date: ymd(addDays(new Date(), 1)), kind: "tekrar", subject: o?.subject, outcome_code: b.dataset.rv, duration_min: 20, note: "Tekrarlayan yanlışlar" }); }));
+  }
+
   // ------------------------------------------------------------ TEST DETAYI (hangi soru doğru/yanlış)
   function openTest(spec) { S.tv = spec; navPush(); render(); window.scrollTo(0, 0); }
   function questionMap() {
@@ -803,6 +1233,7 @@
     return (S.qmap = m);
   }
   async function viewTest(v) {
+    if (S.tv === "analiz") return viewAnaliz(v);
     v.innerHTML = `<div class="muted center">Test yükleniyor…</div>`;
     const [kind, a1, a2] = S.tv.split(":");
     let filter, task = null;
@@ -847,9 +1278,11 @@
             const right = k === q.dogru, mine = k === a.chosen;
             return `<div class="opt ${right ? "right" : mine ? "wrong" : ""}"><span><b>${k})</b> ${mdi(t)}</span>${right && mine ? `<span class="tag">✓ işaretlediği</span>` : right ? `<span class="tag">doğru cevap</span>` : mine ? `<span class="tag">✗ işaretlediği</span>` : ""}</div>`; }).join("")}</div>
           ${!a.chosen ? `<div class="small badtext" style="margin-top:6px">Bu soruyu boş bıraktı.</div>` : ""}
+          ${!a.correct && q.yanilgi?.[a.chosen] ? `<div class="yan small">${ic("brain")} <b>Olası yanılgı (${esc(S.yanilgiKat?.[q.yanilgi[a.chosen][0]] || q.yanilgi[a.chosen][0])}):</b> ${esc(q.yanilgi[a.chosen][1])}</div>` : ""}
           <details${a.correct ? "" : " open"}><summary class="small">Çözüm</summary>${md(q.cozum)}</details></div>`;
       }).join("") : `<div class="card muted">Bu filtrede soru yok.</div>`}</div>
-      ${task && bad ? `<button class="btn wide" id="rev" style="margin-top:12px">${ic("plus")} Bu konuya tekrar görevi ver</button>` : ""}`}`;
+      ${task && bad ? `<button class="btn wide" id="rev" style="margin-top:12px">${ic("plus")} Bu konuya tekrar görevi ver</button>` : ""}
+      <button class="btn wide" data-tv="analiz" style="margin-top:8px">${ic("search-check")} Tüm yanlışların analizi</button>`}`;
     v.querySelector("#back").onclick = () => { if ((history.state?.d || 0) > 0) history.back(); else { S.tv = null; render(); } };
     v.querySelectorAll("[data-tf]").forEach((b) => (b.onclick = () => { S.tvf = b.dataset.tf; viewTest(v); }));
     const rv = v.querySelector("#rev");
@@ -884,6 +1317,10 @@
 
   // ------------------------------------------------------------ OKUL: ödevler, okuma, odak
   async function viewOkul(v) {
+    const seg = S.okulSeg || "odev";
+    const segHtml = `<div class="seg">${[["odev", "Ödev ve okuma"], ["karne", "Notlar ve karne"]].map(([k, t]) => `<button data-os="${k}" class="${seg === k ? "on" : ""}">${t}</button>`).join("")}</div>`;
+    const bindSeg = () => v.querySelectorAll("[data-os]").forEach((b) => (b.onclick = () => { S.okulSeg = b.dataset.os; viewOkul(v); }));
+    if (seg === "karne") { v.innerHTML = segHtml + `<div id="karne"></div>`; bindSeg(); return viewKarne(v.querySelector("#karne")); }
     const t = today(), ws = ymd(monday(new Date()));
     const since14 = new Date(Date.now() - 14 * 864e5).toISOString();
     const [hw, rd, fs] = await Promise.all([
@@ -903,7 +1340,7 @@
           ${h.details ? `<div class="small">${esc(h.details)}</div>` : ""}</div>
         <button class="icon sm" data-hwd="${h.id}" title="Sil">${ic("trash-2")}</button></div>`;
     };
-    v.innerHTML = `
+    v.innerHTML = segHtml + `
       <div class="grid2">
         <div class="card stat"><div class="muted small">Açık ödev</div><div class="big">${open.length}</div><div class="muted small">${open.filter((h) => h.due_date < t).length} gecikmiş</div></div>
         <div class="card stat"><div class="muted small">Bu hafta okuma</div><div class="big">${rdWeek.reduce((a, r) => a + r.pages, 0)} sf</div><div class="muted small">${rdWeek.reduce((a, r) => a + r.minutes, 0)} dk</div></div>
@@ -925,6 +1362,7 @@
       <div class="stack">${rd.slice(0, 30).map((r) => `<div class="card"><div class="row"><b class="grow">${esc(r.book_title)}</b><span class="small muted">${esc(fmtShort(r.read_on))}</span></div>
         <div class="muted small">${r.author ? esc(r.author) + " · " : ""}${r.pages} sayfa · ${r.minutes} dk${r.finished ? " · bitirdi" : ""}</div>
         ${r.note ? `<div class="small">${ic("message-square")} ${esc(r.note)}</div>` : ""}</div>`).join("") || `<div class="card muted">Henüz okuma kaydı yok.</div>`}</div>`;
+    bindSeg();
     v.querySelector("#hf").onsubmit = async (ev) => {
       ev.preventDefault();
       const f = ev.target;
@@ -992,6 +1430,8 @@
       <div class="card stack" id="shop"><div class="muted small">Yükleniyor…</div></div>
       <h2>${ic("share-2")} Öğretmenle paylaş</h2>
       <div class="card stack" id="share"><div class="muted small">Yükleniyor…</div></div>
+      <h2>${ic("shield-check")} Güvenlik</h2>
+      <div class="card stack" id="sec"><div class="muted small">Yükleniyor…</div></div>
       <h2>Hesap</h2>
       <div class="card row"><div class="grow">${esc(S.me.display_name)}<div class="muted small">ebeveyn</div></div><button class="btn" id="lo">Çıkış</button></div>
       <p class="muted small center-t">İçerik sürümü ${esc(S.data.version || "?")} · ${Object.keys(S.data.ready).length} konu hazır</p>`;
@@ -999,6 +1439,7 @@
     v.querySelector("#bk").onclick = backup;
     renderShop(v.querySelector("#shop"));
     renderShare(v.querySelector("#share"));
+    renderSecurity(v.querySelector("#sec")).catch((e) => (v.querySelector("#sec").innerHTML = `<div class="err small">${esc(e.message)}</div>`));
     v.querySelectorAll("[data-vac]").forEach((b) => (b.onclick = () => {
       const [f, u] = b.dataset.vac.split("|"), form = v.querySelector("#cf");
       form.vacation_from.value = f; form.vacation_until.value = u;

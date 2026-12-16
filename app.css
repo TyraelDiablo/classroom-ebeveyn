@@ -93,3 +93,10 @@ i.mc.hi{background:var(--ok)}i.mc.mid{background:#f59e0b}i.mc.lo{background:var(
 .qres.ok{border-left:4px solid var(--ok)}.qres.bad{border-left:4px solid var(--bad)}
 .opt{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;margin-top:5px}.opt.right{background:var(--ok-soft);border-color:var(--ok)}.opt.wrong{background:var(--bad-soft);border-color:var(--bad)}
 .opt .tag{flex-shrink:0;white-space:nowrap;font-size:.72rem;font-weight:700;padding-top:2px}.opt.right .tag{color:var(--ok)}.opt.wrong .tag{color:var(--bad)}
+.lockbox{text-align:center}.lockic{font-size:2rem;color:var(--accent)}.lockic svg{width:36px;height:36px}
+.pindots{display:flex;gap:12px;justify-content:center;margin:14px 0 4px}.pindots i{width:14px;height:14px;border-radius:50%;border:2px solid var(--accent)}.pindots i.on{background:var(--accent)}
+.pinpad{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;max-width:270px;margin:10px auto}.pinpad button{font:inherit;font-size:1.4rem;font-weight:700;padding:14px 0;border-radius:14px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+.pinpad button:active{background:var(--line)}.pinpad svg{width:24px;height:24px;vertical-align:middle}
+.chips.wrap{flex-wrap:wrap;overflow:visible}.pill.big2{font-size:1rem;padding:6px 12px}
+.yan{margin-top:8px;padding:8px 10px;border-radius:10px;background:var(--mid-soft);color:var(--ink)}.yan svg{width:15px;height:15px;vertical-align:-2px;color:var(--mid)}
+#sec hr{border:0;border-top:1px solid var(--line);margin:4px 0}select.sm{padding:6px 8px;font-size:.85rem;width:auto}
