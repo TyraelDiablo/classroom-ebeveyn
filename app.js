@@ -85,8 +85,18 @@
     const rec = recoveryFromHash();
     if (rec) return renderNewPassword(rec);
     if (S.session) await loadMe().catch(() => logout());
-    try { history.replaceState({ tab: S.tab, dCode: null, d: 0 }, ""); } catch (_) {}
+    const th = new URLSearchParams(location.hash.slice(1)).get("test");
+    if (th && S.me) S.tv = th;
+    try { history.replaceState({ tab: S.tab, dCode: null, tv: null, d: 0 }, "", th ? location.pathname : undefined); } catch (_) {}
+    if (S.tv) navPush();
     render();
+    navigator.serviceWorker?.addEventListener("message", (e) => {
+      const m = /[#&]test=([^&]+)/.exec(e.data?.open || ""); if (m && S.me) openTest(decodeURIComponent(m[1]));
+    });
+    document.addEventListener("click", (e) => {
+      const b = e.target.closest?.("[data-tv]"); if (!b) return;
+      e.stopPropagation(); e.preventDefault(); openTest(b.dataset.tv);
+    }, true);
     setInterval(checkEvents, 60_000);
     document.addEventListener("visibilitychange", () => { if (!document.hidden) { checkEvents(); if (S.tab === "ozet") render(); } });
   }
@@ -117,10 +127,10 @@
 
   // ------------------------------------------------------------ çatı
   // Geri tuşu: sekmeler ve ders sayfaları tarayıcı geçmişine yazılır
-  function navPush() { try { history.pushState({ tab: S.tab, dCode: S.dCode || null, d: (history.state?.d || 0) + 1 }, ""); } catch (_) {} }
+  function navPush() { try { history.pushState({ tab: S.tab, dCode: S.dCode || null, tv: S.tv || null, d: (history.state?.d || 0) + 1 }, ""); } catch (_) {} }
   addEventListener("popstate", (e) => {
     if (!e.state || !S.me) return;
-    S.tab = e.state.tab || "ozet"; S.dCode = e.state.dCode || null;
+    S.tab = e.state.tab || "ozet"; S.dCode = e.state.dCode || null; S.tv = e.state.tv || null;
     document.querySelector(".sheet:not(.hidden)")?.classList.add("hidden");
     render();
   });
@@ -133,10 +143,11 @@
         <button class="icon" id="rf" title="Yenile">${ic("refresh-cw")}</button></header>
       <main id="view" class="view"><div class="muted center">Yükleniyor…</div></main>
       <nav class="tabbar">${tab("ozet", ic("house"), "Özet")}${tab("program", ic("calendar"), "Program")}${tab("dersler", ic("book-open"), "Dersler")}${tab("okul", ic("backpack"), "Okul")}${tab("rapor", ic("chart-column"), "Rapor")}${tab("ayar", ic("settings"), "Kontrol")}</nav>`;
-    $app.querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => { if (S.tab === b.dataset.tab) return; S.tab = b.dataset.tab; S.dCode = null; navPush(); render(); }));
+    $app.querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => { if (S.tab === b.dataset.tab && !S.tv) return; S.tab = b.dataset.tab; S.dCode = null; S.tv = null; navPush(); render(); }));
     document.getElementById("rf").onclick = () => render();
     const v = document.getElementById("view");
     try {
+      if (S.tv) await viewTest(v); else
       await ({ ozet: viewOzet, program: viewProgram, dersler: viewDersler, okul: viewOkul, rapor: viewRapor, ayar: viewAyar }[S.tab])(v);
     } catch (e) {
       v.innerHTML = `<div class="card err">${esc(e.message)}</div>`;
@@ -280,7 +291,7 @@
     const groups = {};
     for (const a of att) {
       const k = (a.task_id || "serbest") + "|" + a.outcome_code + "|" + a.answered_at.slice(0, 10);
-      (groups[k] ||= { code: a.outcome_code, day: a.answered_at.slice(0, 10), ok: 0, n: 0, at: a.answered_at });
+      (groups[k] ||= { code: a.outcome_code, task: a.task_id, day: a.answered_at.slice(0, 10), ok: 0, n: 0, at: a.answered_at });
       groups[k].n++; if (a.correct) groups[k].ok++;
     }
     const results = Object.values(groups).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 6);
@@ -327,7 +338,7 @@
       <h2>Son test sonuçları</h2>
       <div class="stack">${results.length ? results.map((r) => {
         const o = outcome(r.code), pct = Math.round((r.ok / r.n) * 100);
-        return `<div class="card row"><div class="grow"><b>${esc(o?.title || r.code)}</b><div class="muted small">${esc(subjName(o?.subject))} · ${esc(fmtShort(r.day))}</div></div><span class="pill ${pct >= 70 ? "ok" : pct >= 50 ? "mid" : "bad"}">${r.ok}/${r.n}</span></div>`;
+        return `<div class="card row" style="cursor:pointer" data-tv="${r.task ? "task:" + r.task : "oc:" + r.code + ":" + r.day}"><div class="grow"><b>${esc(o?.title || r.code)}</b><div class="muted small">${esc(subjName(o?.subject))} · ${esc(fmtShort(r.day))} · <span class="accent">cevapları gör</span></div></div><span class="pill ${pct >= 70 ? "ok" : pct >= 50 ? "mid" : "bad"}">${r.ok}/${r.n}</span><span class="muted">›</span></div>`;
       }).join("") : `<div class="card muted">Son 7 günde test çözülmemiş.</div>`}</div>
       <h2>Bildirimler</h2>
       <div class="card row"><div class="grow small">${notifState()}</div>${"Notification" in window && Notification.permission === "default" ? `<button class="btn" id="nperm">Aç</button>` : ""}</div>`;
@@ -375,7 +386,8 @@
       <span class="kind ${x.kind}">${KIND[x.kind]}</span>
       <div class="grow"><div class="title">${esc(o?.title || subjName(x.subject))}</div>
         <div class="muted small">${esc(subjName(x.subject))}${x.outcome_code ? " · " + esc(x.outcome_code) : ""} · ${x.duration_min} dk${x.question_count ? ` · ${x.question_count} soru` : ""}${ready ? "" : " · <span class='badtext'>içerik yok</span>"}</div>
-        ${x.note ? `<div class="small">${ic("sticky-note")} ${esc(x.note)}</div>` : ""}</div>
+        ${x.note ? `<div class="small">${ic("sticky-note")} ${esc(x.note)}</div>` : ""}
+        ${st === "bitti" && x.outcome_code ? `<button class="link small" data-tv="task:${x.id}">${ic("list-checks")} Cevapları gör</button>` : ""}</div>
       <span class="pill ${st === "bitti" ? "ok" : late ? "bad" : st === "basladi" ? "mid" : ""}">${late && st !== "bitti" ? "Yapılmadı" : STATUS[st]}${x.p?.spent_sec ? `<br><span class="small">${mins(x.p.spent_sec)} dk</span>` : ""}</span>
     </div>`;
   }
@@ -728,7 +740,7 @@
     await loadAsset(STU + "vendor/katex/katex.min.css", true);
     for (const f of ["vendor/marked.min.js", "vendor/purify.min.js", "vendor/katex/katex.min.js", "render.js"]) await loadAsset(STU + f);
     const b = await (await fetch(STU + "data/content.bundle.json", { cache: "no-cache" })).json();
-    S.lessons = b.lessons;
+    S.lessons = b.lessons; S.setler = b.setler || [];
     return S.lessons;
   }
   async function outcomeStats() {
@@ -779,6 +791,69 @@
     v.querySelectorAll("[data-subj]").forEach((b) => (b.onclick = () => { S.dSubj = b.dataset.subj; viewDersler(v); }));
     v.querySelectorAll("[data-grade]").forEach((b) => (b.onclick = () => { S.dGrade = +b.dataset.grade; viewDersler(v); }));
     v.querySelectorAll("[data-code]").forEach((el) => (el.onclick = () => { S.dCode = el.dataset.code; S.dTab = "konu"; navPush(); viewDersler(v); window.scrollTo(0, 0); }));
+  }
+
+  // ------------------------------------------------------------ TEST DETAYI (hangi soru doğru/yanlış)
+  function openTest(spec) { S.tv = spec; navPush(); render(); window.scrollTo(0, 0); }
+  function questionMap() {
+    if (S.qmap) return S.qmap;
+    const m = {};
+    for (const l of Object.values(S.lessons || {})) for (const q of l.sorular || []) m[q.id] = q;
+    for (const st of S.setler || []) for (const q of st.sorular || []) m[q.id] = q;
+    return (S.qmap = m);
+  }
+  async function viewTest(v) {
+    v.innerHTML = `<div class="muted center">Test yükleniyor…</div>`;
+    const [kind, a1, a2] = S.tv.split(":");
+    let filter, task = null;
+    if (kind === "task") {
+      filter = `task_id=eq.${encodeURIComponent(a1)}`;
+      task = (await rest(`tasks?select=id,kind,subject,outcome_code,due_date,note&id=eq.${encodeURIComponent(a1)}`))[0] || null;
+    } else {
+      const s0 = a2 + "T00:00:00Z", s1 = new Date(Date.parse(s0) + 864e5).toISOString();
+      filter = `outcome_code=eq.${encodeURIComponent(a1)}&answered_at=gte.${s0}&answered_at=lt.${s1}`;
+    }
+    const [att] = await Promise.all([
+      rest(`attempts?select=outcome_code,question_id,chosen,correct,spent_sec,hint_used,answered_at&student_id=eq.${sid()}&${filter}&order=answered_at`),
+      loadLessons()]);
+    const Q = questionMap();
+    const code = task?.outcome_code || (kind === "oc" ? a1 : att[0]?.outcome_code);
+    const o = code ? outcome(code) : null;
+    const ok = att.filter((a) => a.correct).length, bad = att.length - ok, pct = att.length ? Math.round((ok / att.length) * 100) : 0;
+    const secs = att.reduce((x, a) => x + (a.spent_sec || 0), 0), hints = att.filter((a) => a.hint_used > 0).length;
+    const f = S.tvf || "hepsi";
+    const shown = att.map((a, i) => [a, i]).filter(([a]) => f === "hepsi" || (f === "yanlis" ? !a.correct : a.correct));
+    const when = att[0] ? new Date(att[0].answered_at) : null;
+    const hm = (d) => d.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+    v.innerHTML = `
+      <button class="link" id="back">‹ Geri</button>
+      <div class="muted small" style="margin-top:6px">${esc(subjName(o?.subject || task?.subject))}${task ? " · " + esc(KIND[task.kind] || "Görev") : ""}${code ? " · " + esc(code) : ""}</div>
+      <h1 style="font-size:1.25rem">${esc(o?.title || code || "Test")}</h1>
+      ${when ? `<div class="muted small">${esc(fmtShort(ymd(when)))} · ${hm(when)}–${hm(new Date(att[att.length - 1].answered_at))}${secs ? ` · ${mins(secs)} dk` : ""}</div>` : ""}
+      ${!att.length ? `<div class="card muted" style="margin-top:12px">Bu görevde soru çözülmemiş.</div>` : `
+      <div class="grid2" style="margin-top:12px">
+        <div class="card stat"><div class="muted small">Doğru</div><div class="big ok">${ok} / ${att.length}</div><div class="bar"><i class="${pct >= 70 ? "ok" : pct >= 50 ? "mid" : "bad"}" style="width:${pct}%"></i></div></div>
+        <div class="card stat"><div class="muted small">Yanlış / boş</div><div class="big" style="color:var(--bad)">${bad}</div><div class="muted small">${hints ? `${hints} soruda ipucu kullandı` : "ipucu kullanmadı"}</div></div>
+      </div>
+      <div class="seg">${[["hepsi", `Tümü (${att.length})`], ["yanlis", `Yanlışlar (${bad})`], ["dogru", `Doğrular (${ok})`]].map(([k, t]) => `<button data-tf="${k}" class="${f === k ? "on" : ""}">${t}</button>`).join("")}</div>
+      <div class="stack">${shown.length ? shown.map(([a, i]) => {
+        const q = Q[a.question_id];
+        const head = `<div class="row small"><b>Soru ${i + 1}</b><span class="pill ${a.correct ? "ok" : "bad"}">${a.correct ? "Doğru" : a.chosen ? "Yanlış" : "Boş"}</span>
+          <span class="muted grow">${a.spent_sec ? `${a.spent_sec} sn` : ""}${a.hint_used ? ` · ${a.hint_used} ipucu` : ""}</span></div>`;
+        if (!q) return `<div class="card qres ${a.correct ? "ok" : "bad"}">${head}<div class="muted small">Soru içeriği bulunamadı (${esc(a.question_id)}). İşaretlediği: ${esc(a.chosen || "—")}</div></div>`;
+        return `<div class="card prose qres ${a.correct ? "ok" : "bad"}">${head}
+          ${q.baglam ? `<blockquote>${md(q.baglam)}</blockquote>` : ""}${md(q.soru)}
+          <div class="small">${Object.entries(q.secenekler).map(([k, t]) => {
+            const right = k === q.dogru, mine = k === a.chosen;
+            return `<div class="opt ${right ? "right" : mine ? "wrong" : ""}"><span><b>${k})</b> ${mdi(t)}</span>${right && mine ? `<span class="tag">✓ işaretlediği</span>` : right ? `<span class="tag">doğru cevap</span>` : mine ? `<span class="tag">✗ işaretlediği</span>` : ""}</div>`; }).join("")}</div>
+          ${!a.chosen ? `<div class="small badtext" style="margin-top:6px">Bu soruyu boş bıraktı.</div>` : ""}
+          <details${a.correct ? "" : " open"}><summary class="small">Çözüm</summary>${md(q.cozum)}</details></div>`;
+      }).join("") : `<div class="card muted">Bu filtrede soru yok.</div>`}</div>
+      ${task && bad ? `<button class="btn wide" id="rev" style="margin-top:12px">${ic("plus")} Bu konuya tekrar görevi ver</button>` : ""}`}`;
+    v.querySelector("#back").onclick = () => { if ((history.state?.d || 0) > 0) history.back(); else { S.tv = null; render(); } };
+    v.querySelectorAll("[data-tf]").forEach((b) => (b.onclick = () => { S.tvf = b.dataset.tf; viewTest(v); }));
+    const rv = v.querySelector("#rev");
+    if (rv) rv.onclick = () => editTask({ due_date: ymd(addDays(new Date(), 1)), kind: "tekrar", subject: task.subject, outcome_code: task.outcome_code, duration_min: 20, note: `Testte ${bad} yanlış vardı` });
   }
 
   function viewDers(v, L, st) {
@@ -1061,11 +1136,11 @@
       ]);
       S.seen = new Date().toISOString(); localStorage.setItem("cr.parent.seen", JSON.stringify(S.seen));
       const reg = await navigator.serviceWorker?.ready;
-      const show = (title, body, tag) => (reg ? reg.showNotification(title, { body, tag, icon: "icon-192.png" }) : new Notification(title, { body }));
+      const show = (title, body, tag, url) => (reg ? reg.showNotification(title, { body, tag, icon: "icon-192.png", data: { url: url || "./" } }) : new Notification(title, { body }));
       if (done.length) show("Görev tamamlandı", `${S.student.display_name} ${done.length} görevi bitirdi.`, "done");
       const by = {};
-      att.forEach((a) => { (by[a.outcome_code] ||= { ok: 0, n: 0 }); by[a.outcome_code].n++; if (a.correct) by[a.outcome_code].ok++; });
-      for (const [k, x] of Object.entries(by)) if (x.n >= 3) show("Test sonucu", `${outcome(k)?.title || k}: ${x.ok}/${x.n} doğru`, "test-" + k);
+      att.forEach((a) => { (by[a.outcome_code] ||= { ok: 0, n: 0, day: a.answered_at.slice(0, 10) }); by[a.outcome_code].n++; if (a.correct) by[a.outcome_code].ok++; });
+      for (const [k, x] of Object.entries(by)) if (x.n >= 3) show("Test sonucu", `${outcome(k)?.title || k}: ${x.ok}/${x.n} doğru · dokun, cevapları gör`, "test-" + k, `./#test=oc:${k}:${x.day}`);
     } catch (_) {}
   }
 

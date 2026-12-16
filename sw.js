@@ -1,5 +1,5 @@
 // ClasssRoom ebeveyn – service worker: kabuk önbelleği + bildirim tıklaması
-const CACHE = "cr-parent-v10";
+const CACHE = "cr-parent-v11";
 const SHELL = ["./", "index.html", "app.css", "app.js", "icons.js", "config.js", "data.json", "manifest.webmanifest", "icon-192.png", "icon-512.png"];
 
 self.addEventListener("install", (e) => {
@@ -19,10 +19,14 @@ self.addEventListener("fetch", (e) => {
 });
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();
-  e.waitUntil(self.clients.matchAll({ type: "window" }).then((ws) => (ws[0] ? ws[0].focus() : self.clients.openWindow("./"))));
+  const url = (e.notification.data && e.notification.data.url) || "./";
+  e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((ws) => {
+    if (ws[0]) { if (url !== "./") ws[0].postMessage({ open: url }); return ws[0].focus(); }
+    return self.clients.openWindow(url);
+  }));
 });
 // İleride sunucu taraflı Web Push için
 self.addEventListener("push", (e) => {
   let d = {}; try { d = e.data.json(); } catch (_) { d = { title: "ClasssRoom", body: e.data?.text() }; }
-  e.waitUntil(self.registration.showNotification(d.title || "ClasssRoom", { body: d.body || "", icon: "icon-192.png", tag: d.tag }));
+  e.waitUntil(self.registration.showNotification(d.title || "ClasssRoom", { body: d.body || "", icon: "icon-192.png", tag: d.tag, data: { url: d.url || "./" } }));
 });
