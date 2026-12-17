@@ -1542,6 +1542,7 @@
       <h1 style="font-size:1.3rem">${esc(l.baslik)}</h1>
       <div class="card row small"><span class="grow">${x ? `Oğlunun bu konudaki sonucu: <b>${x.ok}/${x.n} doğru</b> · son ${esc(ago(x.last))}` : "Bu konuda henüz soru çözmedi."}</span>
         <button class="btn" id="assign">${ic("plus")} Görev ver</button></div>
+      <div id="pvid"></div>
       <div class="seg">${tabs.map(([k, t]) => `<button data-dt="${k}" class="${tab === k ? "on" : ""}">${t}</button>`).join("")}</div>
       <div id="dpane"></div>`;
     const pane = v.querySelector("#dpane");
@@ -1556,6 +1557,31 @@
     v.querySelector("#back").onclick = () => { if ((history.state?.d || 0) > 0) history.back(); else { S.dCode = null; viewDersler(v); } };
     v.querySelectorAll("[data-dt]").forEach((b) => (b.onclick = () => { S.dTab = b.dataset.dt; viewDers(v, L, st); }));
     v.querySelector("#assign").onclick = () => editTask({ due_date: ymd(addDays(new Date(), 1)), kind: "konu", subject: o.subject, outcome_code: S.dCode, duration_min: l.sure_dk || 25, note: null });
+    renderPVideos(v.querySelector("#pvid"), S.dCode);
+  }
+  // Faz I-51: derse video bağlantısı ekleme (öğrenci konu sayfasında "Ailenin önerdiği video" olarak görür)
+  const ytId = (u) => { const m = String(u).match(/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/|live\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/); return m ? m[1] : null; };
+  async function renderPVideos(el, code) {
+    let rows;
+    try { rows = await rest(`lesson_videos?select=id,title,url,created_at&outcome_code=eq.${code}&order=created_at.desc`); }
+    catch (e) { if (el.isConnected) el.innerHTML = /lesson_videos|find the table|does not exist|404/.test(e.message) ? "" : `<div class="card small muted">Videolar yüklenemedi.</div>`; return; }
+    if (!el.isConnected) return;
+    el.innerHTML = `<details class="card" ${rows.length ? "open" : ""}><summary><b>${ic("play")} Videolar (${rows.length})</b> <span class="muted small">— oğlun bu konunun sayfasında görür</span></summary>
+      <div class="stack" style="margin-top:8px">${rows.map((r) => `<div class="row small" style="gap:8px">${ytId(r.url) ? `<img src="https://i.ytimg.com/vi/${ytId(r.url)}/default.jpg" alt="" style="width:64px;border-radius:6px">` : ic("link")}
+        <a class="grow" href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.title)}</a><button class="btn ghost small" data-vdel="${r.id}">${ic("trash-2")}</button></div>`).join("") || `<div class="muted small">Henüz video yok. YouTube'da ya da MEBİ'de beğendiğin bir konu anlatımının bağlantısını ekleyebilirsin.</div>`}</div>
+      <div class="stack" style="margin-top:10px"><input id="vt" maxlength="120" placeholder="Başlık (ör. Rasyonel sayılar – konu anlatımı)"><input id="vu" type="url" maxlength="500" placeholder="https://www.youtube.com/watch?v=…">
+        <button class="btn primary" id="vadd">${ic("plus")} Video ekle</button></div></details>`;
+    el.querySelectorAll("[data-vdel]").forEach((b) => (b.onclick = async () => {
+      if (!confirm("Bu video bağlantısı silinsin mi?")) return;
+      try { await rest(`lesson_videos?id=eq.${b.dataset.vdel}`, { method: "DELETE" }); renderPVideos(el, code); } catch (e) { toast("Silinemedi: " + e.message); }
+    }));
+    el.querySelector("#vadd").onclick = async () => {
+      const title = el.querySelector("#vt").value.trim(), url = el.querySelector("#vu").value.trim();
+      if (!title) return toast("Başlık yaz");
+      if (!/^https:\/\/\S+$/.test(url)) return toast("Bağlantı https:// ile başlamalı");
+      try { await rest("lesson_videos", { method: "POST", body: [{ family_id: S.me.family_id, outcome_code: code, title, url, created_by: S.me.id }], prefer: "return=minimal" }); toast("Video eklendi"); renderPVideos(el, code); }
+      catch (e) { toast("Eklenemedi: " + e.message); }
+    };
   }
 
   // ------------------------------------------------------------ OKUL: ödevler, okuma, odak
