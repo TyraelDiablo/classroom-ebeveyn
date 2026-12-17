@@ -1244,7 +1244,11 @@
     const d7 = new Date(parseYmd(td).getTime() - 6 * 864e5), d7s = `${d7.getFullYear()}-${String(d7.getMonth() + 1).padStart(2, "0")}-${String(d7.getDate()).padStart(2, "0")}`;
     const ps = { dinle: 0, yaz: 0, konus: 0, eslestir: 0, diyalog: 0 }; let pdays = 0;
     for (const [day, x] of Object.entries(pr)) if (day >= d7s && day <= td && x && !x.del) { pdays++; for (const k in ps) ps[k] += x[k] || 0; }
-    const prLine = pdays ? `<div class="small" style="margin-top:6px">${ic("mic")} İngilizce Dinle & Konuş (7 gün, ${pdays} gün): ${ps.dinle} dinleme · ${ps.konus} sesli söyleme · ${ps.yaz} yazma · ${ps.eslestir} eşleştirme · ${ps.diyalog} diyalog</div>` : `<div class="small muted" style="margin-top:6px">${ic("mic")} Son 7 günde İngilizce Dinle & Konuş alıştırması yapılmadı.</div>`;
+    const oy = (await rest(`student_state?select=value&student_id=eq.${sid()}&key=eq.oyun`).catch(() => []))[0]?.value || {};
+    let oyMin = 0; for (const [day, x] of Object.entries(oy)) if (/^\d{4}-/.test(day) && day >= d7s && day <= td && x && !x.del) oyMin += Math.round((x.sec || 0) / 60);
+    const rek = [["sprint", "İşlem Sprinti"], ["asmaca", "Kelime Asmaca"], ["hafiza", "Kavram Hafızası"]].filter(([k]) => oy["rekor_" + k]?.s).map(([k, n]) => `${n} ${oy["rekor_" + k].s}`);
+    const oyLine = oyMin || rek.length ? `<div class="small muted" style="margin-top:6px">${ic("gamepad-2")} Mini oyunlar (görevler bitince açılır, günde 15 dk): 7 günde ${oyMin} dk${rek.length ? ` · rekorlar: ${rek.join(", ")}` : ""}</div>` : "";
+    const prLine = oyLine + (pdays ? `<div class="small" style="margin-top:6px">${ic("mic")} İngilizce Dinle & Konuş (7 gün, ${pdays} gün): ${ps.dinle} dinleme · ${ps.konus} sesli söyleme · ${ps.yaz} yazma · ${ps.eslestir} eşleştirme · ${ps.diyalog} diyalog</div>` : `<div class="small muted" style="margin-top:6px">${ic("mic")} Son 7 günde İngilizce Dinle & Konuş alıştırması yapılmadı.</div>`);
     const srsLine = tv.length ? `<div class="small muted" style="margin-top:6px">${ic("history")} Konu tekrarı: ${tv.filter((x) => x.d && x.d <= td).length} konu bugün bekliyor${tv.filter((x) => x.d && x.d < td).length ? ` (${tv.filter((x) => x.d && x.d < td).length} gecikmiş)` : ""} · ${tv.filter((x) => x.s === 4).length} konu kalıcı (1-7-30 gün tamam)</div>` : "";
     if (!el.isConnected) return;
     if (!g) { el.innerHTML = `<div class="card small">${ic("target")} ${esc(S.student.display_name)} bu hafta için henüz hedef koymadı.${lgsLine}${srsLine}${prLine}</div>`; return; }
