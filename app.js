@@ -317,6 +317,7 @@
         <div class="muted small">${act ? esc(ago(act.at)) + " · " : ""}${esc(pr?.device_name || "")}</div></div></div>` : ""}
       ${rreq.length ? `<div class="card warn"><b>${ic("gift")} Ödül talebi (${rreq.length})</b>${rreq.map((r) => `<div class="row small" style="margin-top:8px"><span class="grow"><b>${esc(r.title)}</b> · ${r.cost} puan<br><span class="muted">${esc(ago(r.created_at))}</span></span>
         <button class="btn sm" data-rr="${r.id}" data-st="reddedildi">Reddet</button><button class="btn sm primary" data-rr="${r.id}" data-st="onaylandi">Onayla</button></div>`).join("")}</div>` : ""}
+      <div id="phelp"></div><div id="pfq"></div><div id="pgoal"></div>
       ${pts ? `<div class="card row"><div class="lvlb">${pts.level}</div><div class="grow"><b>Seviye ${pts.level} · ${esc(LEVELS[Math.min(LEVELS.length - 1, pts.level - 1)])}</b>
         <div class="muted small">Toplam ${pts.earned} puan · harcanabilir ${pts.balance}</div></div><button class="link small" id="gorw">Ödülleri düzenle</button></div>` : ""}
       ${onVac ? `<div class="card okbox">${ic("palmtree")} Tatil modu açık: ${esc(fmtShort(ctl.vacation_from))}–${esc(fmtShort(ctl.vacation_until || ctl.vacation_from))}, günde en fazla ${ctl.vacation_limit_min} dk.</div>` : ""}
@@ -350,6 +351,7 @@
       }).join("") : `<div class="card muted">Son 7 günde test çözülmemiş.</div>`}</div>
       <h2>Bildirimler</h2>
       <div class="card row"><div class="grow small">${notifState()}</div>${"Notification" in window && Notification.permission === "default" ? `<button class="btn" id="nperm">Aç</button>` : ""}</div>`;
+    renderPHelp(v.querySelector("#phelp")); renderPFq(v.querySelector("#pfq"), ws); renderPGoal(v.querySelector("#pgoal"), ws, week);
     v.querySelector("#nf").onsubmit = async (ev) => {
       ev.preventDefault();
       const body = ev.target.body.value.trim(); if (!body) return;
@@ -686,6 +688,7 @@
       <div class="row noprint" style="gap:8px"><div class="seg wide grow">${[7, 30, 90].map((n) => `<button data-rd="${n}" class="${S.reportDays === n ? "on" : ""}">${n} gün</button>`).join("")}</div>
         <button class="btn" id="pdf" title="Yazdır / PDF olarak kaydet">${ic("printer")} PDF</button></div>
       <button class="btn wide noprint" data-tv="analiz" style="margin-bottom:10px">${ic("search-check")} Yanlış analizi: tekrarlayan yanlışlar ve kavram yanılgıları</button>
+      <button class="btn wide noprint" data-tv="aylik" style="margin-bottom:10px">${ic("calendar-days")} Aylık karşılaştırma: bu ay – geçen ay – son 6 ay</button>
       <div class="grid2">
         <div class="card stat"><div class="muted small">Çalışma</div><div class="big">${totalMin} dk</div><div class="muted small">günde ort. ${Math.round(totalMin / S.reportDays)} dk</div></div>
         <div class="card stat"><div class="muted small">Görev</div><div class="big">${doneT} / ${pastT}</div><div class="muted small">tamamlandı</div></div>
@@ -909,6 +912,31 @@
     return `${what} ${verb}`;
   }
   const fmtVal = (v) => v === null || v === undefined || v === "" ? "—" : v === true ? "açık" : v === false ? "kapalı" : typeof v === "string" && /^\d\d:\d\d:\d\d$/.test(v) ? v.slice(0, 5) : String(v);
+  // ------------------------------------------------------------ HATA KAYDI (Faz F-44)
+  const errSeen = new Set();
+  async function logError(message, detail) {
+    try {
+      const msg = String(message || "hata").slice(0, 500);
+      if (!S.session || errSeen.has(msg) || errSeen.size >= 10) return;
+      errSeen.add(msg);
+      await rest("client_errors", { method: "POST", prefer: "return=minimal", body: [{ app: "ebeveyn", message: msg, detail: String(detail || "").slice(0, 4000) || null,
+        url: location.hash.slice(0, 300) || null, ua: navigator.userAgent.slice(0, 300), version: null }] });
+    } catch (_) {}
+  }
+  addEventListener("error", (e) => logError(e.message, `${e.filename || ""}:${e.lineno || ""}\n${e.error?.stack || ""}`));
+  addEventListener("unhandledrejection", (e) => logError("Promise: " + (e.reason?.message || e.reason), e.reason?.stack || ""));
+  async function renderErrLog(box) {
+    const rows = await rest("client_errors?select=id,user_id,app,message,detail,url,ua,created_at&order=created_at.desc&limit=30").catch(() => null);
+    if (!rows || !box.isConnected) { box.innerHTML = ""; return; }
+    box.innerHTML = `<details class="card"><summary><b>${ic("bug")} Uygulama hata kaydı</b> <span class="muted small">${rows.length ? rows.length + " kayıt" : "hata yok"}</span></summary>
+      ${rows.length ? `<p class="muted small">Telefondaki uygulamalarda oluşan hatalar. Sorun bildirirken bu listeyi paylaşabilirsin.</p>
+      ${rows.map((r) => `<div class="small" style="margin-top:8px;border-top:1px solid var(--line);padding-top:6px"><b>${r.app === "ogrenci" ? "Öğrenci" : "Ebeveyn"}</b> · ${esc(ago(r.created_at))}${r.url ? ` · ${esc(r.url)}` : ""}<br>${esc(r.message)}
+        ${r.detail ? `<details><summary class="muted">ayrıntı</summary><pre class="errpre">${esc(r.detail)}</pre></details>` : ""}</div>`).join("")}
+      <button class="btn sm" id="errclr" style="margin-top:10px">Kaydı temizle</button>` : ""}</details>`;
+    const c = box.querySelector("#errclr");
+    if (c) c.onclick = async () => { if (!confirm("Hata kaydı silinsin mi?")) return; await rest("client_errors?id=gt.0", { method: "DELETE" }).catch((e) => toast(e.message, true)); renderErrLog(box); };
+  }
+
   async function renderSecurity(box) {
     const [people, devs, evs, aud] = await Promise.all([
       rest(`profiles?select=id,role,display_name`),
@@ -1141,6 +1169,175 @@
 
   // ------------------------------------------------------------ YANLIŞ ANALİZİ
   const ETAGS = { islem: "İşlem hatası", kavram: "Kavram eksiği", dikkat: "Dikkatsizlik", anlama: "Soruyu anlamama" };
+  // ------------------------------------------------------------ Faz F: takıldığı sorular · haftalık hedef · aile yarışması
+  async function storageSign(path) {
+    try {
+      const r = await fetch(`${CFG.url}/storage/v1/object/sign/yardim/${path}`, { method: "POST", headers: { apikey: CFG.anonKey, Authorization: `Bearer ${await token()}`, "Content-Type": "application/json" }, body: JSON.stringify({ expiresIn: 3600 }) });
+      if (!r.ok) return null; const j = await r.json(); return j.signedURL ? `${CFG.url}/storage/v1${j.signedURL}` : null;
+    } catch (_) { return null; }
+  }
+  async function renderPHelp(el) {
+    const list = await rest(`help_requests?select=id,outcome_code,question_id,body,photo_path,created_at,answer,answered_at,seen_at&student_id=eq.${sid()}&order=created_at.desc&limit=20`).catch(() => null);
+    if (!list || !el.isConnected) return;
+    const open = list.filter((h) => !h.answer), done = list.filter((h) => h.answer).slice(0, 3);
+    if (!open.length && !done.length) { el.innerHTML = ""; return; }
+    el.innerHTML = `${open.length ? `<div class="card warn"><b>${ic("message-circle-question")} Takıldığı sorular (${open.length})</b>
+      ${open.map((h) => `<div class="hq" style="margin-top:10px">
+        <div class="muted small">${esc(ago(h.created_at))}${h.outcome_code ? " · " + esc(outcome(h.outcome_code)?.title || h.outcome_code) : ""}</div>
+        <div style="white-space:pre-wrap">${esc(h.body)}</div>
+        ${h.photo_path ? `<img class="hthumb" data-ph="${esc(h.photo_path)}" alt="Soru fotoğrafı">` : ""}
+        ${h.question_id ? `<button class="link small" data-hqq="${esc(h.question_id)}">${ic("eye")} Soruyu göster</button><div class="hqq"></div>` : ""}
+        <textarea rows="3" maxlength="2000" placeholder="Cevabını yaz…" data-ans="${h.id}"></textarea>
+        <div class="row" style="justify-content:flex-end;gap:8px"><button class="btn sm" data-hdel="${h.id}">Sil</button><button class="btn sm primary" data-hans="${h.id}">${ic("send")} Cevapla</button></div></div>`).join("")}</div>` : ""}
+      ${done.length ? `<details class="card"><summary><b>${ic("check-check")} Cevaplanan sorular</b></summary>${done.map((h) => `<div style="margin-top:8px"><div class="small">${esc(h.body.slice(0, 160))}</div><div class="muted small">↳ ${esc(h.answer)} · ${h.seen_at ? "okudu ✓" : "henüz okumadı"}</div></div>`).join("")}</details>` : ""}`;
+    el.querySelectorAll("img[data-ph]").forEach(async (img) => { const u = await storageSign(img.dataset.ph); if (u) { img.src = u; img.onclick = () => window.open(u, "_blank"); } else img.remove(); });
+    el.querySelectorAll("[data-hqq]").forEach((b) => (b.onclick = async () => {
+      await loadLessons(); const q = questionMap()[b.dataset.hqq], box = b.nextElementSibling;
+      box.innerHTML = q ? `<div class="prose card">${q.baglam ? Render.md(q.baglam) : ""}${Render.md(q.soru)}${Object.entries(q.secenekler).map(([k, x]) => `<div>${k}) ${Render.md(x, { inline: true })}${k === q.dogru ? " ✓" : ""}</div>`).join("")}<details><summary class="muted small">Çözüm</summary>${Render.md(q.cozum)}</details></div>` : "";
+    }));
+    el.querySelectorAll("[data-hans]").forEach((b) => (b.onclick = async () => {
+      const txt = el.querySelector(`[data-ans="${b.dataset.hans}"]`).value.trim();
+      if (!txt) return toast("Önce cevabı yaz.", true);
+      b.disabled = true;
+      try { await rest(`help_requests?id=eq.${b.dataset.hans}`, { method: "PATCH", body: { answer: txt }, prefer: "return=minimal" }); toast("Cevap gönderildi."); renderPHelp(el); }
+      catch (e) { b.disabled = false; toast(e.message, true); }
+    }));
+    el.querySelectorAll("[data-hdel]").forEach((b) => (b.onclick = async () => {
+      if (!confirm("Bu soru silinsin mi?")) return;
+      await rest(`help_requests?id=eq.${b.dataset.hdel}`, { method: "DELETE" }).catch((e) => toast(e.message, true)); renderPHelp(el);
+    }));
+  }
+  async function renderPGoal(el, ws, week) {
+    const rows = await rest(`student_state?select=value&student_id=eq.${sid()}&key=eq.hafta`).catch(() => []);
+    const g = rows[0]?.value?.[ws];
+    if (!el.isConnected) return;
+    if (!g) { el.innerHTML = `<div class="card row small"><span class="grow">${ic("target")} ${esc(S.student.display_name)} bu hafta için henüz hedef koymadı.</span></div>`; return; }
+    const sess = await rest(`study_sessions?select=started_at,ended_at&student_id=eq.${sid()}&started_at=gte.${parseYmd(ws).toISOString()}&limit=2000`).catch(() => []);
+    const att = await rest(`attempts?select=id&student_id=eq.${sid()}&answered_at=gte.${parseYmd(ws).toISOString()}&limit=5000`).catch(() => []);
+    const dk = mins(sess.reduce((a, s) => a + (new Date(s.ended_at) - new Date(s.started_at)) / 1000, 0));
+    const bar = (v, t) => `<div class="bar"><i style="width:${Math.min(100, t ? (v / t) * 100 : 0)}%"></i></div>`;
+    el.innerHTML = `<div class="card"><b>${ic("target")} Haftalık hedefi</b>${g.metin ? `<div class="small" style="margin:4px 0">“${esc(g.metin)}”</div>` : ""}
+      <div class="small">Çalışma ${dk} / ${g.dk} dk</div>${bar(dk, g.dk)}<div class="small">Soru ${att.length} / ${g.soru}</div>${bar(att.length, g.soru)}
+      ${g.deg ? `<div class="small" style="margin-top:6px"><b>Öz değerlendirme:</b> plan ${"★".repeat(g.deg.plan)}${"☆".repeat(5 - g.deg.plan)} · anlama ${"★".repeat(g.deg.anlama)}${"☆".repeat(5 - g.deg.anlama)} · odak ${"★".repeat(g.deg.odak)}${"☆".repeat(5 - g.deg.odak)}${g.not ? `<br>“${esc(g.not)}”` : ""}</div>` : ""}</div>`;
+  }
+  function seededPick(seed, arr, n) {
+    let h = 2166136261; for (const c of seed) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+    const rnd = () => { h += 0x6d2b79f5; let t = h; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    const a = arr.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+    return a.slice(0, n);
+  }
+  function familyQuestions(ws) {
+    const out = [];
+    for (const s of ["matematik", "fen", "turkce", "sosyal", "ingilizce"]) {
+      const qs = Object.values(S.lessons).filter((L) => +L.kod.split(".")[1] === 7 && outcome(L.kod)?.subject === s)
+        .flatMap((L) => L.sorular.filter((q) => q.zorluk <= 2).map((q) => ({ ...q, oc: L.kod }))).sort((a, b) => (a.id < b.id ? -1 : 1));
+      out.push(...seededPick("aile-" + ws + "-" + s, qs, 2));
+    }
+    return out;
+  }
+  async function fqRows(ws) {
+    const [rows, people] = await Promise.all([rest(`family_quiz?select=user_id,question_ids,score,total,spent_sec,finished_at&week_start=eq.${ws}`),
+      rest("profiles?select=id,display_name").catch(() => [])]);
+    const names = Object.fromEntries(people.map((p) => [p.id, p.display_name]));
+    return rows.map((r) => ({ ...r, name: names[r.user_id] || "Aile" })).sort((a, b) => b.score - a.score || a.spent_sec - b.spent_sec);
+  }
+  const fmtS = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  async function renderPFq(el, ws) {
+    const d = new Date().getDay();
+    if (![5, 6, 0].includes(d)) { el.innerHTML = ""; return; }
+    const rows = await fqRows(ws).catch(() => null);
+    if (!rows || !el.isConnected) return;
+    const mine = rows.find((r) => r.user_id === S.me.id);
+    el.innerHTML = `<div class="card"><div class="row"><b class="grow">${ic("trophy")} Aile yarışması</b><span class="muted small">bu hafta sonu · 10 soru</span></div>
+      ${rows.length ? `<ol class="fqboard">${rows.map((r) => `<li${r.user_id === S.me.id ? ' class="me"' : ""}><span class="grow">${esc(r.name)}</span><b>${r.score}/${r.total}</b><span class="muted small">${fmtS(r.spent_sec)}</span></li>`).join("")}</ol>` : `<p class="muted small">Henüz kimse çözmedi.</p>`}
+      ${mine ? "" : [6, 0].includes(d) ? `<button class="btn primary" data-tv="aile">${ic("play")} Ben de çözeyim</button>` : `<span class="muted small">Cumartesi açılır.</span>`}</div>`;
+  }
+  async function viewAile(v) {
+    v.innerHTML = `<div class="muted center">Sorular hazırlanıyor…</div>`;
+    await loadLessons();
+    const ws = ymd(monday(new Date())), rows = await fqRows(ws).catch(() => []);
+    const Q = questionMap(), mine = rows.find((r) => r.user_id === S.me.id);
+    let qs = rows[0]?.question_ids?.map((id) => Q[id]).filter(Boolean) || [];
+    if (qs.length < 5) qs = familyQuestions(ws);
+    const t0 = Date.now();
+    v.innerHTML = `<div class="row noprint"><button class="btn" id="back">${ic("arrow-left")} Geri</button></div>
+      <h1>${ic("trophy")} Aile yarışması</h1><p class="muted">${qs.length} soru · ${esc(S.student.display_name)} ile aynı sorular. Süre tutuluyor.</p>
+      ${mine ? `<div class="card okbox">Bu haftanın sorularını çözdün: ${mine.score}/${mine.total}.</div>` : ""}
+      <form id="fqf">${qs.map((q, i) => `<div class="card prose"><b>${i + 1}.</b> ${q.baglam ? Render.md(q.baglam) : ""}${Render.md(q.soru)}
+        ${Object.entries(q.secenekler).map(([k, x]) => `<label class="fqopt"><input type="radio" name="q${i}" value="${k}" ${mine ? "disabled" : ""}> <b>${k})</b> ${Render.md(x, { inline: true })}</label>`).join("")}
+        <div class="fqres"></div></div>`).join("")}
+      ${mine ? "" : `<button class="btn primary wide" type="submit">Bitir</button>`}</form>`;
+    v.querySelector("#back").onclick = () => { if ((history.state?.d || 0) > 0) history.back(); else { S.tv = null; render(); } };
+    v.querySelector("#fqf").onsubmit = async (ev) => {
+      ev.preventDefault();
+      const ans = qs.map((q, i) => v.querySelector(`input[name=q${i}]:checked`)?.value || null);
+      if (ans.some((a) => !a) && !confirm("Boş soru var. Yine de bitirilsin mi?")) return;
+      const score = qs.filter((q, i) => ans[i] === q.dogru).length, spent = Math.round((Date.now() - t0) / 1000);
+      try {
+        await rest("family_quiz", { method: "POST", body: [{ week_start: ws, question_ids: qs.map((q) => q.id), answers: Object.fromEntries(qs.map((q, i) => [q.id, ans[i]])), score, total: qs.length, spent_sec: spent }], prefer: "return=minimal" });
+      } catch (e) { return toast(e.message, true); }
+      qs.forEach((q, i) => { const box = v.querySelectorAll(".fqres")[i]; box.innerHTML = ans[i] === q.dogru ? `<span class="ok">✓ Doğru</span>` : `<span class="bad">✗ Doğru cevap: ${q.dogru}</span>`; });
+      v.querySelectorAll("input").forEach((x) => (x.disabled = true)); v.querySelector("[type=submit]")?.remove();
+      toast(`${score}/${qs.length} · ${fmtS(spent)}`); window.scrollTo(0, 0);
+    };
+  }
+
+  // ------------------------------------------------------------ AYLIK KARŞILAŞTIRMA
+  const AYLAR = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
+  async function viewAylik(v) {
+    v.innerHTML = `<div class="muted center">Aylar hesaplanıyor…</div>`;
+    const now = new Date(), months = [];
+    for (let i = 5; i >= 0; i--) { const a = new Date(now.getFullYear(), now.getMonth() - i, 1), b = new Date(now.getFullYear(), now.getMonth() - i + 1, 1); months.push({ a, b, key: ymd(a), name: AYLAR[a.getMonth()], cur: i === 0 }); }
+    const from = months[0].a, fromIso = from.toISOString(), fromD = ymd(from);
+    const [att, tasks, sess, foc, rdl, dens] = await Promise.all([
+      rest(`attempts?select=correct,answered_at&student_id=eq.${sid()}&answered_at=gte.${fromIso}&limit=20000`),
+      tasksBetween(fromD, today()),
+      rest(`study_sessions?select=started_at,ended_at&student_id=eq.${sid()}&started_at=gte.${fromIso}&limit=10000`),
+      rest(`focus_sessions?select=started_at,minutes,completed&student_id=eq.${sid()}&started_at=gte.${fromIso}&limit=5000`).catch(() => []),
+      rest(`reading_log?select=read_on,pages,minutes&student_id=eq.${sid()}&read_on=gte.${fromD}&limit=5000`).catch(() => []),
+      rest(`deneme_results?select=taken_at,net&student_id=eq.${sid()}&taken_at=gte.${fromIso}&limit=500`).catch(() => []),
+    ]);
+    const mi = (d) => { const x = new Date(d); return months.findIndex((m) => x >= m.a && x < m.b); };
+    const M = months.map(() => ({ sec: 0, td: 0, tt: 0, n: 0, ok: 0, foc: 0, pg: 0, nets: [] , days: new Set() }));
+    for (const s of sess) { const i = mi(s.started_at); if (i >= 0) { M[i].sec += Math.max(0, (new Date(s.ended_at) - new Date(s.started_at)) / 1000); M[i].days.add(ymd(new Date(s.started_at))); } }
+    for (const a of att) { const i = mi(a.answered_at); if (i >= 0) { M[i].n++; if (a.correct) M[i].ok++; } }
+    for (const t of tasks) { if (t.due_date > today()) continue; const i = mi(parseYmd(t.due_date)); if (i >= 0) { M[i].tt++; if (t.p?.status === "bitti") M[i].td++; } }
+    for (const f of foc) { const i = mi(f.started_at); if (i >= 0 && f.completed) M[i].foc++; }
+    for (const r of rdl) { const i = mi(parseYmd(r.read_on)); if (i >= 0) M[i].pg += r.pages || 0; }
+    for (const d of dens) { const i = mi(d.taken_at); if (i >= 0) M[i].nets.push(+d.net || 0); }
+    const val = (x) => ({ dk: Math.round(x.sec / 60), gun: x.days.size, gorev: x.tt ? Math.round((x.td / x.tt) * 100) : null, soru: x.n, basari: x.n ? Math.round((x.ok / x.n) * 100) : null,
+      odak: x.foc, okuma: x.pg, net: x.nets.length ? Math.round((x.nets.reduce((a, b) => a + b, 0) / x.nets.length) * 10) / 10 : null });
+    const V = M.map(val), cur = V[5], prev = V[4];
+    const ROWS = [["dk", "Çalışma", " dk"], ["gun", "Çalışılan gün", ""], ["gorev", "Görev tamamlama", "%"], ["soru", "Çözülen soru", ""], ["basari", "Başarı", "%"], ["odak", "Odak turu", ""], ["okuma", "Okunan sayfa", ""], ["net", "Deneme ort. net", ""]];
+    const fmtv = (x, u) => (x === null || x === undefined ? "—" : (u === "%" ? "%" + x : x + u));
+    const delta = (k, u) => {
+      const a = cur[k], b = prev[k];
+      if (a === null || b === null) return `<span class="muted">—</span>`;
+      const d = Math.round((a - b) * 10) / 10;
+      if (!d) return `<span class="muted">aynı</span>`;
+      const pct = u === "%" ? `${d > 0 ? "+" : ""}${d} puan` : b ? `${d > 0 ? "+" : ""}${Math.round((d / b) * 100)}%` : `${d > 0 ? "+" : ""}${d}`;
+      return `<b style="color:${d > 0 ? "var(--ok)" : "var(--bad)"}">${d > 0 ? "▲" : "▼"} ${pct}</b>`;
+    };
+    const dayOfMonth = now.getDate(), dim = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+    const proj = Math.round((cur.dk / dayOfMonth) * dim);
+    const maxDk = Math.max(1, ...V.map((x) => x.dk));
+    v.innerHTML = `
+      <div class="row noprint"><button class="btn" id="back">${ic("arrow-left")} Geri</button></div>
+      <h1>Aylık karşılaştırma</h1>
+      <p class="muted">${months[5].name} (ayın ${dayOfMonth}. günü) ile ${months[4].name} karşılaştırması. Bu ayın gidişatıyla tahmini çalışma: <b>${proj} dk</b>.</p>
+      <div class="card"><table class="mtab"><thead><tr><th></th><th>${months[4].name}</th><th>${months[5].name}</th><th>Değişim</th></tr></thead><tbody>
+        ${ROWS.map(([k, l, u]) => `<tr><td>${l}</td><td>${fmtv(prev[k], u)}</td><td><b>${fmtv(cur[k], u)}</b></td><td>${delta(k, u)}</td></tr>`).join("")}
+      </tbody></table></div>
+      <h2>Son 6 ay · çalışma (dk)</h2>
+      <div class="card"><div class="bars">${V.map((x, i) => `<div class="bcol" title="${months[i].name}: ${x.dk} dk"><i style="height:${(x.dk / maxDk) * 100}%"></i><span>${months[i].name.slice(0, 3)}</span></div>`).join("")}</div></div>
+      <h2>Son 6 ay · başarı ve soru</h2>
+      <div class="card"><table class="mtab"><thead><tr><th>Ay</th><th>Soru</th><th>Başarı</th><th>Görev</th><th>Net</th></tr></thead><tbody>
+        ${V.map((x, i) => `<tr${months[i].cur ? ' style="font-weight:700"' : ""}><td>${months[i].name}</td><td>${x.soru}</td><td>${fmtv(x.basari, "%")}</td><td>${fmtv(x.gorev, "%")}</td><td>${fmtv(x.net, "")}</td></tr>`).join("")}
+      </tbody></table></div>
+      <p class="muted small">Her ayın 1'inde geçen ayın özeti bildirim olarak gelir (Kontrol › Bildirimler › Haftalık özet açıksa).</p>`;
+    v.querySelector("#back").onclick = () => { if ((history.state?.d || 0) > 0) history.back(); else { S.tv = null; render(); } };
+  }
+
   async function viewAnaliz(v) {
     v.innerHTML = `<div class="muted center">Analiz hazırlanıyor…</div>`;
     const days = S.anDays || 60;
@@ -1199,7 +1396,7 @@
           <div class="muted small">${[...x.codes].map((c) => esc(outcome(c)?.title || c)).join(" · ")}</div>
           <ul class="small">${x.ex.map((e) => `<li>${esc(e)}</li>`).join("")}</ul></div>`).join("")
           : `<div class="muted small">${labeled ? "Etiketli sorulardaki yanlışlarda belirgin bir yanılgı yok." : "Bu dönemdeki yanlışlar henüz yanılgı etiketi olmayan sorularda."}</div>`}
-        <p class="muted small">Yanlış şıkların ne anlama geldiği soru soru etiketlendi (şimdilik Matematik; diğer dersler ekleniyor). ${labeled}/${wrong.length} yanlış etiketli soruda.</p></div>
+        <p class="muted small">Yanlış şıkların ne anlama geldiği soru soru etiketlendi (tüm derslerde). ${labeled}/${wrong.length} yanlış etiketli soruda.</p></div>
       <div class="card"><b>${ic("timer")} Nasıl yanlış yapıyor?</b>
         <div class="row small" style="margin-top:6px"><span class="grow">Çok hızlı (&lt;15 sn) — dikkatsizlik işareti</span><b>${fast.length}</b></div>
         <div class="row small"><span class="grow">Uzun uğraşıp (&gt;2 dk) yanlış — zorlanma</span><b>${slow.length}</b></div>
@@ -1229,6 +1426,8 @@
   }
   async function viewTest(v) {
     if (S.tv === "analiz") return viewAnaliz(v);
+    if (S.tv === "aylik") return viewAylik(v);
+    if (S.tv === "aile") return viewAile(v);
     v.innerHTML = `<div class="muted center">Test yükleniyor…</div>`;
     const [kind, a1, a2] = S.tv.split(":");
     let filter, task = null;
@@ -1427,6 +1626,7 @@
       <div class="card stack" id="share"><div class="muted small">Yükleniyor…</div></div>
       <h2>${ic("shield-check")} Güvenlik</h2>
       <div class="card stack" id="sec"><div class="muted small">Yükleniyor…</div></div>
+      <div id="errlog"></div>
       <h2>Hesap</h2>
       <div class="card row"><div class="grow">${esc(S.me.display_name)}<div class="muted small">ebeveyn</div></div><button class="btn" id="lo">Çıkış</button></div>
       <p class="muted small center-t">İçerik sürümü ${esc(S.data.version || "?")} · ${Object.keys(S.data.ready).length} konu hazır</p>`;
@@ -1435,6 +1635,7 @@
     renderShop(v.querySelector("#shop"));
     renderShare(v.querySelector("#share"));
     renderSecurity(v.querySelector("#sec")).catch((e) => (v.querySelector("#sec").innerHTML = `<div class="err small">${esc(e.message)}</div>`));
+    renderErrLog(v.querySelector("#errlog"));
     v.querySelectorAll("[data-vac]").forEach((b) => (b.onclick = () => {
       const [f, u] = b.dataset.vac.split("|"), form = v.querySelector("#cf");
       form.vacation_from.value = f; form.vacation_until.value = u;
