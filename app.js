@@ -317,7 +317,7 @@
         <div class="muted small">${act ? esc(ago(act.at)) + " · " : ""}${esc(pr?.device_name || "")}</div></div></div>` : ""}
       ${rreq.length ? `<div class="card warn"><b>${ic("gift")} Ödül talebi (${rreq.length})</b>${rreq.map((r) => `<div class="row small" style="margin-top:8px"><span class="grow"><b>${esc(r.title)}</b> · ${r.cost} puan<br><span class="muted">${esc(ago(r.created_at))}</span></span>
         <button class="btn sm" data-rr="${r.id}" data-st="reddedildi">Reddet</button><button class="btn sm primary" data-rr="${r.id}" data-st="onaylandi">Onayla</button></div>`).join("")}</div>` : ""}
-      <div id="phelp"></div><div id="pfq"></div><div id="pgoal"></div>
+      <div id="phelp"></div><div id="pfq"></div><div id="pgoal"></div><div id="psol"></div>
       ${pts ? `<div class="card row"><div class="lvlb">${pts.level}</div><div class="grow"><b>Seviye ${pts.level} · ${esc(LEVELS[Math.min(LEVELS.length - 1, pts.level - 1)])}</b>
         <div class="muted small">Toplam ${pts.earned} puan · harcanabilir ${pts.balance}</div></div><button class="link small" id="gorw">Ödülleri düzenle</button></div>` : ""}
       ${onVac ? `<div class="card okbox">${ic("palmtree")} Tatil modu açık: ${esc(fmtShort(ctl.vacation_from))}–${esc(fmtShort(ctl.vacation_until || ctl.vacation_from))}, günde en fazla ${ctl.vacation_limit_min} dk.</div>` : ""}
@@ -351,7 +351,7 @@
       }).join("") : `<div class="card muted">Son 7 günde test çözülmemiş.</div>`}</div>
       <h2>Bildirimler</h2>
       <div class="card row"><div class="grow small">${notifState()}</div>${"Notification" in window && Notification.permission === "default" ? `<button class="btn" id="nperm">Aç</button>` : ""}</div>`;
-    renderPHelp(v.querySelector("#phelp")); renderPFq(v.querySelector("#pfq"), ws); renderPGoal(v.querySelector("#pgoal"), ws, week);
+    renderPHelp(v.querySelector("#phelp")); renderPFq(v.querySelector("#pfq"), ws); renderPGoal(v.querySelector("#pgoal"), ws, week); renderPSol(v.querySelector("#psol"));
     v.querySelector("#nf").onsubmit = async (ev) => {
       ev.preventDefault();
       const body = ev.target.body.value.trim(); if (!body) return;
@@ -1207,18 +1207,49 @@
       await rest(`help_requests?id=eq.${b.dataset.hdel}`, { method: "DELETE" }).catch((e) => toast(e.message, true)); renderPHelp(el);
     }));
   }
+  // Faz H-49: öğrencinin yazdığı matematik çözümleri (student_state "cozum"); yorum not olarak gider
+  async function renderPSol(el) {
+    const st = (await rest(`student_state?select=value&student_id=eq.${sid()}&key=eq.cozum`).catch(() => []))[0]?.value || {};
+    const list = Object.entries(st).filter(([, x]) => x && !x.del && x.t).map(([id, x]) => ({ id, ...x })).sort((a, b) => b.at - a.at).slice(0, 8);
+    if (!list.length || !el.isConnected) { el.innerHTML = ""; return; }
+    el.innerHTML = `<details class="card"><summary><b>${ic("pencil")} Yazdığı çözümler</b> <span class="muted small">${list.length} son çözüm</span></summary>
+      ${list.map((x) => `<div class="solx" style="margin-top:10px;border-top:1px solid var(--line);padding-top:8px">
+        <div class="small muted">${esc(outcome(x.oc)?.title || x.oc)} · ${esc(ago(new Date(x.at).toISOString()))} · ${x.ok ? "✓ doğru" : `✗ yanlış (${esc(x.ch || "")})`}</div>
+        <div class="qbox small"></div>
+        <div style="white-space:pre-wrap">${esc(x.t)}</div>
+        <div class="row" style="gap:6px;margin-top:6px"><button class="link small" data-sq="${esc(x.id)}">${ic("eye")} Soruyu göster</button><span class="grow"></span><button class="btn sm" data-sc="${esc(x.id)}">${ic("message-circle")} Yorum yaz</button></div></div>`).join("")}</details>`;
+    el.querySelectorAll("[data-sq]").forEach((b) => (b.onclick = async () => {
+      await loadLessons(); const q = questionMap()[b.dataset.sq], box = b.closest(".solx").querySelector(".qbox");
+      box.innerHTML = q ? `<div class="prose card">${q.baglam ? Render.md(q.baglam) : ""}${Render.md(q.soru)}<div class="muted">Doğru cevap: ${q.dogru}</div></div>` : "";
+    }));
+    el.querySelectorAll("[data-sc]").forEach((b) => (b.onclick = async () => {
+      const txt = prompt("Çözümü için yorumun (öğrencinin Bugün ekranında not olarak görünür):", "");
+      if (!txt || !txt.trim()) return;
+      const x = list.find((y) => y.id === b.dataset.sc);
+      const body = `✎ ${outcome(x.oc)?.title || "Matematik"} sorusundaki çözümün için: ${txt.trim()}`.slice(0, 300);
+      try { await rest("parent_notes", { method: "POST", prefer: "return=minimal", body: { student_id: sid(), author_id: S.me.id, body } }); toast("Yorum gönderildi"); }
+      catch (e) { toast(e.message, true); }
+    }));
+  }
   async function renderPGoal(el, ws, week) {
     const rows = await rest(`student_state?select=value&student_id=eq.${sid()}&key=eq.hafta`).catch(() => []);
     const g = rows[0]?.value?.[ws];
+    const tk = (await rest(`student_state?select=value&student_id=eq.${sid()}&key=eq.tekrar`).catch(() => []))[0]?.value || {};
+    const lg = (await rest(`student_state?select=value&student_id=eq.${sid()}&key=eq.lgs`).catch(() => []))[0]?.value || {};
+    const lgl = Object.entries(lg).filter(([k, x]) => /^\d+$/.test(k) && x && !x.del && x.p).map(([, x]) => x).sort((a, b) => b.at - a.at);
+    const lgAvg = lgl.length ? Math.round(lgl.slice(0, 3).reduce((a, x) => a + x.p, 0) / Math.min(3, lgl.length)) : null;
+    const lgsLine = lgAvg !== null ? `<div class="small" style="margin-top:6px">${ic("graduation-cap")} Tahmini LGS puanı (son 3 deneme): <b>${lgAvg}</b>${lg.hedef && !lg.hedef.del ? ` · hedef ${esc(lg.hedef.okul)} ${lg.hedef.puan} → ${lg.hedef.puan - lgAvg > 0 ? `<b>${lg.hedef.puan - lgAvg}</b> puan kaldı` : "hedefin üzerinde"}` : ""}</div>` : "";
+    const tv = Object.values(tk), td = today();
+    const srsLine = tv.length ? `<div class="small muted" style="margin-top:6px">${ic("history")} Konu tekrarı: ${tv.filter((x) => x.d && x.d <= td).length} konu bugün bekliyor${tv.filter((x) => x.d && x.d < td).length ? ` (${tv.filter((x) => x.d && x.d < td).length} gecikmiş)` : ""} · ${tv.filter((x) => x.s === 4).length} konu kalıcı (1-7-30 gün tamam)</div>` : "";
     if (!el.isConnected) return;
-    if (!g) { el.innerHTML = `<div class="card row small"><span class="grow">${ic("target")} ${esc(S.student.display_name)} bu hafta için henüz hedef koymadı.</span></div>`; return; }
+    if (!g) { el.innerHTML = `<div class="card small">${ic("target")} ${esc(S.student.display_name)} bu hafta için henüz hedef koymadı.${lgsLine}${srsLine}</div>`; return; }
     const sess = await rest(`study_sessions?select=started_at,ended_at&student_id=eq.${sid()}&started_at=gte.${parseYmd(ws).toISOString()}&limit=2000`).catch(() => []);
     const att = await rest(`attempts?select=id&student_id=eq.${sid()}&answered_at=gte.${parseYmd(ws).toISOString()}&limit=5000`).catch(() => []);
     const dk = mins(sess.reduce((a, s) => a + (new Date(s.ended_at) - new Date(s.started_at)) / 1000, 0));
     const bar = (v, t) => `<div class="bar"><i style="width:${Math.min(100, t ? (v / t) * 100 : 0)}%"></i></div>`;
     el.innerHTML = `<div class="card"><b>${ic("target")} Haftalık hedefi</b>${g.metin ? `<div class="small" style="margin:4px 0">“${esc(g.metin)}”</div>` : ""}
       <div class="small">Çalışma ${dk} / ${g.dk} dk</div>${bar(dk, g.dk)}<div class="small">Soru ${att.length} / ${g.soru}</div>${bar(att.length, g.soru)}
-      ${g.deg ? `<div class="small" style="margin-top:6px"><b>Öz değerlendirme:</b> plan ${"★".repeat(g.deg.plan)}${"☆".repeat(5 - g.deg.plan)} · anlama ${"★".repeat(g.deg.anlama)}${"☆".repeat(5 - g.deg.anlama)} · odak ${"★".repeat(g.deg.odak)}${"☆".repeat(5 - g.deg.odak)}${g.not ? `<br>“${esc(g.not)}”` : ""}</div>` : ""}</div>`;
+      ${g.deg ? `<div class="small" style="margin-top:6px"><b>Öz değerlendirme:</b> plan ${"★".repeat(g.deg.plan)}${"☆".repeat(5 - g.deg.plan)} · anlama ${"★".repeat(g.deg.anlama)}${"☆".repeat(5 - g.deg.anlama)} · odak ${"★".repeat(g.deg.odak)}${"☆".repeat(5 - g.deg.odak)}${g.not ? `<br>“${esc(g.not)}”` : ""}</div>` : ""}${lgsLine}${srsLine}</div>`;
   }
   function seededPick(seed, arr, n) {
     let h = 2166136261; for (const c of seed) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
@@ -1413,6 +1444,19 @@
     v.querySelectorAll("[data-ad]").forEach((b) => (b.onclick = () => { S.anDays = +b.dataset.ad; viewAnaliz(v); }));
     v.querySelectorAll("[data-rv]").forEach((b) => (b.onclick = () => { const o = outcome(b.dataset.rv);
       editTask({ due_date: ymd(addDays(new Date(), 1)), kind: "tekrar", subject: o?.subject, outcome_code: b.dataset.rv, duration_min: 20, note: "Tekrarlayan yanlışlar" }); }));
+    // Faz H-46: denemelerde konu bazlı net kaybı (öğrencinin student_state "denemekonu" kaydı)
+    const dk = (await rest(`student_state?select=value&student_id=eq.${sid()}&key=eq.denemekonu`).catch(() => []))[0]?.value || {};
+    const loss = {};
+    for (const e of Object.values(dk)) { if (!e || e.del || !e.o) continue; for (const [oc, [d, y, b]] of Object.entries(e.o)) { const x = (loss[oc] ||= { y: 0, b: 0, n: 0 }); x.y += y; x.b += b; x.n += d + y + b; } }
+    const top = Object.entries(loss).map(([oc, x]) => ({ oc, ...x, k: x.y * 4 / 3 + x.b })).filter((x) => x.k > 0).sort((a, b) => b.k - a.k).slice(0, 8);
+    if (top.length && v.isConnected) {
+      const box = document.createElement("div");
+      box.innerHTML = `<h2>${ic("target")} Denemelerde en çok net kaybettiği konular</h2><div class="card">${top.map((x) => `<div class="row small" style="padding:3px 0"><span class="grow">${esc(outcome(x.oc)?.title || x.oc)}<br><span class="muted">${x.y} yanlış · ${x.b} boş / ${x.n} soru</span></span><b>−${x.k.toFixed(2).replace(".", ",")} net</b>
+        <button class="link small" data-rv2="${esc(x.oc)}">${ic("plus")} tekrar</button></div>`).join("")}</div>`;
+      v.appendChild(box);
+      box.querySelectorAll("[data-rv2]").forEach((b) => (b.onclick = () => { const o = outcome(b.dataset.rv2);
+        editTask({ due_date: ymd(addDays(new Date(), 1)), kind: "tekrar", subject: o?.subject, outcome_code: b.dataset.rv2, duration_min: 20, note: "Denemede net kaybı" }); }));
+    }
   }
 
   // ------------------------------------------------------------ TEST DETAYI (hangi soru doğru/yanlış)
