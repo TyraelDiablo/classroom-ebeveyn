@@ -1240,16 +1240,21 @@
     const lgAvg = lgl.length ? Math.round(lgl.slice(0, 3).reduce((a, x) => a + x.p, 0) / Math.min(3, lgl.length)) : null;
     const lgsLine = lgAvg !== null ? `<div class="small" style="margin-top:6px">${ic("graduation-cap")} Tahmini LGS puanı (son 3 deneme): <b>${lgAvg}</b>${lg.hedef && !lg.hedef.del ? ` · hedef ${esc(lg.hedef.okul)} ${lg.hedef.puan} → ${lg.hedef.puan - lgAvg > 0 ? `<b>${lg.hedef.puan - lgAvg}</b> puan kaldı` : "hedefin üzerinde"}` : ""}</div>` : "";
     const tv = Object.values(tk), td = today();
+    const pr = (await rest(`student_state?select=value&student_id=eq.${sid()}&key=eq.pratik`).catch(() => []))[0]?.value || {};
+    const d7 = new Date(parseYmd(td).getTime() - 6 * 864e5), d7s = `${d7.getFullYear()}-${String(d7.getMonth() + 1).padStart(2, "0")}-${String(d7.getDate()).padStart(2, "0")}`;
+    const ps = { dinle: 0, yaz: 0, konus: 0, eslestir: 0, diyalog: 0 }; let pdays = 0;
+    for (const [day, x] of Object.entries(pr)) if (day >= d7s && day <= td && x && !x.del) { pdays++; for (const k in ps) ps[k] += x[k] || 0; }
+    const prLine = pdays ? `<div class="small" style="margin-top:6px">${ic("mic")} İngilizce Dinle & Konuş (7 gün, ${pdays} gün): ${ps.dinle} dinleme · ${ps.konus} sesli söyleme · ${ps.yaz} yazma · ${ps.eslestir} eşleştirme · ${ps.diyalog} diyalog</div>` : `<div class="small muted" style="margin-top:6px">${ic("mic")} Son 7 günde İngilizce Dinle & Konuş alıştırması yapılmadı.</div>`;
     const srsLine = tv.length ? `<div class="small muted" style="margin-top:6px">${ic("history")} Konu tekrarı: ${tv.filter((x) => x.d && x.d <= td).length} konu bugün bekliyor${tv.filter((x) => x.d && x.d < td).length ? ` (${tv.filter((x) => x.d && x.d < td).length} gecikmiş)` : ""} · ${tv.filter((x) => x.s === 4).length} konu kalıcı (1-7-30 gün tamam)</div>` : "";
     if (!el.isConnected) return;
-    if (!g) { el.innerHTML = `<div class="card small">${ic("target")} ${esc(S.student.display_name)} bu hafta için henüz hedef koymadı.${lgsLine}${srsLine}</div>`; return; }
+    if (!g) { el.innerHTML = `<div class="card small">${ic("target")} ${esc(S.student.display_name)} bu hafta için henüz hedef koymadı.${lgsLine}${srsLine}${prLine}</div>`; return; }
     const sess = await rest(`study_sessions?select=started_at,ended_at&student_id=eq.${sid()}&started_at=gte.${parseYmd(ws).toISOString()}&limit=2000`).catch(() => []);
     const att = await rest(`attempts?select=id&student_id=eq.${sid()}&answered_at=gte.${parseYmd(ws).toISOString()}&limit=5000`).catch(() => []);
     const dk = mins(sess.reduce((a, s) => a + (new Date(s.ended_at) - new Date(s.started_at)) / 1000, 0));
     const bar = (v, t) => `<div class="bar"><i style="width:${Math.min(100, t ? (v / t) * 100 : 0)}%"></i></div>`;
     el.innerHTML = `<div class="card"><b>${ic("target")} Haftalık hedefi</b>${g.metin ? `<div class="small" style="margin:4px 0">“${esc(g.metin)}”</div>` : ""}
       <div class="small">Çalışma ${dk} / ${g.dk} dk</div>${bar(dk, g.dk)}<div class="small">Soru ${att.length} / ${g.soru}</div>${bar(att.length, g.soru)}
-      ${g.deg ? `<div class="small" style="margin-top:6px"><b>Öz değerlendirme:</b> plan ${"★".repeat(g.deg.plan)}${"☆".repeat(5 - g.deg.plan)} · anlama ${"★".repeat(g.deg.anlama)}${"☆".repeat(5 - g.deg.anlama)} · odak ${"★".repeat(g.deg.odak)}${"☆".repeat(5 - g.deg.odak)}${g.not ? `<br>“${esc(g.not)}”` : ""}</div>` : ""}${lgsLine}${srsLine}</div>`;
+      ${g.deg ? `<div class="small" style="margin-top:6px"><b>Öz değerlendirme:</b> plan ${"★".repeat(g.deg.plan)}${"☆".repeat(5 - g.deg.plan)} · anlama ${"★".repeat(g.deg.anlama)}${"☆".repeat(5 - g.deg.anlama)} · odak ${"★".repeat(g.deg.odak)}${"☆".repeat(5 - g.deg.odak)}${g.not ? `<br>“${esc(g.not)}”` : ""}</div>` : ""}${lgsLine}${srsLine}${prLine}</div>`;
   }
   function seededPick(seed, arr, n) {
     let h = 2166136261; for (const c of seed) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
