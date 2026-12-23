@@ -508,6 +508,7 @@
       .filter((k) => !existing.some((t) => t.outcome_code === k && t.kind === "tekrar") && !drafts.some((d) => d[0].outcome_code === k)).slice(0, 3);
     const extra = weakCodes.map((k) => ({ kind: "tekrar", subject: outcome(k)?.subject || S.data.ready[k]?.subject, outcome_code: k, duration_min: 20, d: 5, note: `Zayıf konu tekrarı (hâkimiyet %${mm[k]})` }))
       .concat(weakCodes.map((k) => ({ kind: "test", subject: outcome(k)?.subject, outcome_code: k, duration_min: 15, question_count: 8, d: 5, note: "Tekrar sonrası kontrol" })));
+    if (!drafts.length && !extra.length && !S.data.plans.some((p) => p.grade === S.student.grade && p.weeks.some((w) => w.end >= ws))) return toast("MEB bu sınıfın bu yılki haftalık planını henüz yayımlamadı ya da eklenmedi. Görevleri elle ekleyebilirsin.", true);
     if (!drafts.length && !extra.length) return toast(skipped.length ? `Bu haftanın konularının içeriği henüz yok (${skipped.join(", ")}).` : "Eklenecek yeni görev yok.", true);
     // Hafta içine dağıt: her konu kendi içinde sıralı (konu→örnek aynı gün, test ertesi gün)
     const acik = [0, 1, 2, 3, 4].filter((i) => !tatilGunu(ymd(addDays(parseYmd(ws), i))));
@@ -1539,6 +1540,7 @@
     draw();
   }
   const YENI = [
+    { v: 3, t: "23 Aralık", m: ["Dersler › 8. sınıf: konular, oğlunun 2027-2028'de göreceği yeni programa (Maarif Modeli) göre yeniden düzenlendi. İngilizce o yıl da eski programda kalıyor.", "Yeni programda olmayan konular “Ek konular” başlığında duruyor; denemelere girmez.", "8. sınıfa 6 yeni ders eklendi."] },
     { v: 2, t: "23 Aralık", m: ["Özet: haftalık sohbet önerisi ve MEB okul takvimi; tatil modu tek dokunuşla ayarlanır.", "Akıllı plan tatil günlerine görev koymaz; Program'da tatiller yazar.", "Okul › ödevler: oğlunun eklediği ödev fotoğrafı görünür.", "Özet: aylık meydan okumalar. Rapor › Analiz: en verimli saatler."] },
     { v: 1, t: "17 Aralık", m: ["Dersler › konu › Videolar: konuya video ekleme.", "Özet: İngilizce Dinle & Konuş, oyun süresi, yazdığı çözümler, LGS hedefi.", "Analiz: denemelerde en çok net kaybettiği konular."] },
   ];
