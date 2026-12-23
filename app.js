@@ -335,7 +335,7 @@
       <div class="card"><b>${ic("message-circle-heart")} ${esc(S.student.display_name)}'a not bırak</b>
         <form id="nf" class="row" style="margin-top:8px;gap:8px"><input name="body" maxlength="300" required placeholder="ör. Bugün çok güzel çalıştın, aferin!" class="grow">
           <button class="btn primary">Gönder</button></form>
-        ${notes.length ? `<div class="stack" style="margin-top:8px">${notes.map((n) => `<div class="row small"><span class="grow">${esc(n.body)}<br><span class="muted">${esc(ago(n.created_at))}${n.author_id !== S.me.id ? " · diğer ebeveyn" : ""}</span></span>
+        ${notes.length ? `<div class="stack" style="margin-top:8px">${notes.map((n) => `<div class="row small"><span class="grow">${esc(n.body.split("\n#KT:")[0])}<br><span class="muted">${esc(ago(n.created_at))}${n.author_id !== S.me.id ? " · diğer ebeveyn" : ""}</span></span>
           <span class="pill ${n.seen_at ? "ok" : ""}">${n.seen_at ? ic("check-check") + " Gördü" : "Görmedi"}</span><button class="icon sm" data-ndel="${n.id}" title="Sil">${ic("trash-2")}</button></div>`).join("")}</div>` : ""}
         <p class="muted small" style="margin:6px 0 0">Not, öğrencinin Bugün ekranında ve telefonunda bildirim olarak görünür.</p></div>
       ${!lastBk || Date.now() - Date.parse(lastBk) > 30 * 864e5 ? `<div class="card warn row"><span class="grow">${ic("hard-drive-download")} ${lastBk ? "Son yedek 30 günden eski." : "Henüz yedek alınmadı."} Aylık yedek önerilir.</span><button class="btn" id="bk">Yedek indir</button></div>` : ""}
@@ -855,6 +855,78 @@
   const md = (t) => (window.Render ? Render.md(t) : esc(t));
   const mdi = (t) => (window.Render ? Render.md(t, { inline: true }) : esc(t));
 
+  // ------------------------------------------------------------ KÂĞIT TEST: yazdır, kâğıtta çözsün, şıkları telefonundan girsin
+  // Test bilgisi nota eklenir: "#KT:MAT:7.4.2=3,z1;7.4.3=2" (düz sayı: konu testi, z: zor, g: görselli soru)
+  const ktKisa = (id) => { const m = id.match(/^([A-ZÇĞİÖŞÜ]+)\.(.+?)-(?:([GZ])-)?S(\d+)$/); return m && { on: m[1], konu: m[2], no: (m[3] || "").toLowerCase() + +m[4] }; };
+  function ktKod(qs) {
+    const g = new Map(); let on = "";
+    for (const q of qs) { const k = ktKisa(q.id); on = k.on; g.set(k.konu, [...(g.get(k.konu) || []), k.no]); }
+    return `#KT:${on}:${[...g].map(([k, n]) => `${k}=${n.join(",")}`).join(";")}`;
+  }
+  function ktSec(kodlar, n, zor) {
+    const L = S.lessons, kar = (a) => a.map((x) => [Math.random(), x]).sort((x, y) => x[0] - y[0]).map((x) => x[1]), z = [2, 1, 2, 3, 2, 3], sec = new Map(kodlar.map((k) => [k, []]));
+    const hv = kodlar.map((k) => [k, kar([...L[k].sorular, ...(zor ? L[k].zor || [] : [])])]); let i = 0;
+    while (i < n && hv.some(([, a]) => a.length)) for (const [k, a] of kar(hv)) {
+      if (i >= n || !a.length) continue;
+      const j = a.findIndex((q) => q.zorluk === z[i % z.length]); sec.get(k).push(...a.splice(j < 0 ? 0 : j, 1)); i++;
+    }
+    return [...sec.values()].flatMap((a) => a.sort((x, y) => x.zorluk - y.zorluk));  // konu sırası korunur
+  }
+  async function kagitTest(ders) {
+    await loadLessons();
+    const g = S.dGrade || S.student.grade, C = S.data.curricula.filter((c) => c.grade === g), t0 = today();
+    let sub = ders || C[0].subject;
+    const ciz = () => {
+      const c = C.find((x) => x.subject === sub), hepsi = c.themes.flatMap((t) => t.outcomes).filter((o) => S.lessons[o.code]);
+      const pl = S.data.plans.find((p) => p.grade === g && p.subject === sub), isl = new Set((pl?.weeks || []).filter((w) => w.start && w.start <= t0).flatMap((w) => w.codes));
+      const son = new Set(yaziliKonu(sub, t0)), secili = g === S.student.grade && son.size ? son : new Set(hepsi.slice(0, 3).map((o) => o.code));
+      $sheet.innerHTML = `<div class="sheet-bg"></div><div class="sheet-body">
+        <div class="row"><h2 class="grow">${ic("printer")} Kâğıt test</h2><button class="icon" data-x>${ic("x")}</button></div>
+        <p class="muted small">Testi yazdır, kâğıtta çözsün. Bitince şıkları telefonundan işaretler; sonuç, yanlış defteri ve puan yine çalışır.</p>
+        <form id="kf"><label>Ders<select name="ders">${C.map((x) => `<option value="${x.subject}" ${x.subject === sub ? "selected" : ""}>${esc(x.subject_name)}</option>`).join("")}</select></label>
+          <div class="grid2"><label>Soru sayısı<select name="n"><option>10</option><option selected>15</option><option>20</option></select></label>
+            <label>Zorluk<select name="zor"><option value="1">Zor ve görselli de olsun</option><option value="">Yalnız konu testi soruları</option></select></label></div>
+          <b class="small">Konular (en çok 10)</b>
+          <div class="ktk">${hepsi.map((o) => `<label class="sw"><input type="checkbox" name="k" value="${o.code}" ${secili.has(o.code) ? "checked" : ""}> <span class="grow small">${esc(S.lessons[o.code].baslik)}${isl.size && !isl.has(o.code) ? ` <span class="muted">· işlenmedi</span>` : ""}</span></label>`).join("")}</div>
+          <p class="err" id="ke"></p><button class="btn primary block">Testi hazırla</button></form></div>`;
+      $sheet.className = "sheet";
+      const close = () => ($sheet.className = "sheet hidden");
+      $sheet.querySelector(".sheet-bg").onclick = close; $sheet.querySelector("[data-x]").onclick = close;
+      const f = $sheet.querySelector("#kf"); f.ders.onchange = () => { sub = f.ders.value; ciz(); };
+      f.onsubmit = (ev) => {
+        ev.preventDefault();
+        const ks = [...f.querySelectorAll("[name=k]:checked")].map((x) => x.value);
+        if (!ks.length || ks.length > 10) return (f.querySelector("#ke").textContent = ks.length ? "En çok 10 konu seç." : "En az bir konu seç.");
+        let qs = ktSec(ks, +f.n.value, !!f.zor.value); const baslik = `Kâğıt test: ${c.subject_name}, ${qs.length} soru. Çözünce şıklarını gir.`;
+        for (let i = 0; i < 20 && (baslik + "\n" + ktKod(qs)).length > 300; i++) qs = ktSec(ks, +f.n.value, false);
+        close(); ktGoster(qs, c.subject_name, baslik + "\n" + ktKod(qs));
+      };
+    };
+    ciz();
+  }
+  function ktGoster(qs, ders, not) {
+    const o = document.createElement("div"); o.id = "kt";
+    const tarih = new Date().toLocaleDateString("tr-TR", { day: "numeric", month: "long", year: "numeric" });
+    const opt = (q) => { const e = Object.entries(q.secenekler), kisa = e.every(([, t]) => t.replace(/\\dfrac|[${}\\]/g, "").length <= 14); return `<div class="kto ${kisa ? "k2" : ""}">${e.map(([k, t]) => `<div><b>${k})</b> ${mdi(t)}</div>`).join("")}</div>`; };
+    o.innerHTML = `<div class="ktbar"><button class="btn" id="ktx">${ic("x")} Kapat</button><span class="grow"></span><button class="btn" id="ktg">${ic("send")} Telefonuna gönder</button><button class="btn primary" id="kty">${ic("printer")} Yazdır</button></div>
+      <div class="ktp"><header><div><b>${esc(ders)} testi</b><br><span>${tarih} · ${qs.length} soru · ${Math.round(qs.length * 1.7)} dakika</span></div><div>Ad: ______________________</div></header>
+        <div class="ktf"><b>Optik form</b> <span>Bitince bu şıkları telefonundaki uygulamada işaretle: Deneme › Kâğıt testler</span>
+          <div class="ktgr">${qs.map((_, i) => `<div><b>${i + 1}</b>${["A", "B", "C", "D"].map((h) => `<i>${h}</i>`).join("")}</div>`).join("")}</div></div>
+        <div class="kts">${qs.map((q, i) => `<section><b class="kn">${i + 1}.</b>${q.baglam ? `<div class="ktb">${md(q.baglam)}</div>` : ""}<div class="ktq">${md(q.soru)}</div>${opt(q)}</section>`).join("")}</div>
+        <div class="kta"><header><div><b>Cevap anahtarı</b> · ${esc(ders)}<br><span>Bu sayfa sende kalsın.</span></div></header>
+          <div class="ktgr">${qs.map((q, i) => `<div><b>${i + 1}</b> ${q.dogru}</div>`).join("")}</div>
+          <ol>${qs.map((q) => `<li>${mdi(q.cozum)}</li>`).join("")}</ol></div></div>`;
+    document.body.appendChild(o); document.body.classList.add("ktacik");
+    const kapat = () => { o.remove(); document.body.classList.remove("ktacik"); };
+    let gitti = false;
+    o.querySelector("#ktx").onclick = () => { if (gitti || confirm("Testi telefonuna göndermedin. Göndermezsen şıklarını giremez. Kapatılsın mı?")) kapat(); };
+    o.querySelector("#kty").onclick = () => { const t = document.title; document.title = `${ders} testi ${today()}`; window.print(); setTimeout(() => (document.title = t), 1500); };
+    o.querySelector("#ktg").onclick = async (ev) => {
+      const b = ev.currentTarget; b.disabled = true;
+      try { await rest("parent_notes", { method: "POST", prefer: "return=minimal", body: { student_id: sid(), author_id: S.me.id, body: not } }); gitti = true; b.innerHTML = `${ic("check")} Gönderildi`; toast("Test telefonuna gönderildi"); }
+      catch (e) { b.disabled = false; toast(e.message, true); }
+    };
+  }
   async function viewDersler(v) {
     v.innerHTML = `<div class="muted center">İçerik yükleniyor…</div>`;
     const [L, st] = await Promise.all([loadLessons(), outcomeStats()]);
@@ -877,6 +949,7 @@
       <div class="seg">${grades.map((g) => `<button data-grade="${g}" class="${g === S.dGrade ? "on" : ""}">${g}. sınıf</button>`).join("")}</div>
       ${own && recent.length ? `<div class="card"><b>${ic("graduation-cap")} Son çalıştığı konular</b>${recent.map((a) => { const o = outcome(a.outcome_code), x = st.by[a.outcome_code];
         return `<div class="row small" data-code="${a.outcome_code}" style="cursor:pointer;margin-top:6px"><span class="grow">${esc(o?.title || a.outcome_code)} <span class="muted">· ${esc(subjName(o?.subject))}</span></span><span class="muted">${esc(ago(a.answered_at))}</span><span class="pill ${pct(x) >= 70 ? "ok" : pct(x) >= 50 ? "mid" : "bad"}">${x.ok}/${x.n}</span></div>`; }).join("")}</div>` : ""}
+      <button class="btn block" id="ktac" style="margin-bottom:10px">${ic("printer")} Kâğıt test hazırla</button>
       <div class="chips">${subjects.map((x) => `<button class="chip ${x.subject === c.subject ? "on" : ""}" data-subj="${x.subject}">${esc(x.subject_name)}</button>`).join("")}</div>
       <div class="muted small" style="margin:-4px 0 8px">${S.dGrade}. sınıf ${esc(c.subject_name)}: ${nAll(c)} konu · ${nReady(c)} konunun içeriği hazır</div>
       ${thisWeek.filter((w) => w.subject === c.subject).map((w) => `<div class="card small">${ic("pin")} Bu hafta okulda: <b>${esc(w.topics.join(", "))}</b></div>`).join("")}
@@ -886,6 +959,7 @@
           <div class="grow"><b>${esc(o.title)}</b><div class="muted small">${esc(o.code)}${o.week ? ` · ${o.week}. hafta` : ""}${ready ? ` · ${L[o.code].sorular.length} soru${L[o.code].kartlar ? ` · ${L[o.code].kartlar.length} kart` : ""}` : " · içerik hazırlanıyor"}</div></div>
           ${x ? `<span class="pill ${pct(x) >= 70 ? "ok" : pct(x) >= 50 ? "mid" : "bad"}">${x.ok}/${x.n}</span>` : ready ? `<span class="pill">çalışılmadı</span>` : ""}
           ${ready ? `<span class="muted">›</span>` : ""}</div>`; }).join("")}</div>`).join("")}`;
+    v.querySelector("#ktac").onclick = () => kagitTest(c.subject).catch((x) => toast(x.message, true));
     v.querySelectorAll("[data-subj]").forEach((b) => (b.onclick = () => { S.dSubj = b.dataset.subj; viewDersler(v); }));
     v.querySelectorAll("[data-grade]").forEach((b) => (b.onclick = () => { S.dGrade = +b.dataset.grade; viewDersler(v); }));
     v.querySelectorAll("[data-code]").forEach((el) => (el.onclick = () => { S.dCode = el.dataset.code; S.dTab = "konu"; navPush(); viewDersler(v); window.scrollTo(0, 0); }));
@@ -1622,6 +1696,7 @@
     draw();
   }
   const YENI = [
+    { v: 12, t: "23 Aralık", m: ["Dersler › Kâğıt test hazırla: soruları yazdır, kâğıtta çözsün, şıklarını telefonundan girsin. Cevap anahtarı ayrı sayfada çıkar.", "2. dönem matematik ve fen konularına 49 görselli ve zor soru eklendi."] },
     { v: 11, t: "23 Aralık", m: ["Matematik ve fene grafikli, şekilli 35 soru; sosyal, din ve İngilizceye 33 zor soru eklendi. Denemelerde ve LGS provasında da çıkarlar.", "Yazılı tarihleri belli değilse hatırlatmayı 3 gün erteleyebilirsin."] },
     { v: 10, t: "23 Aralık", m: ["Ocak yazılısının 17 matematik ve fen konusuna 51 zor soru eklendi: konunun Test sekmesinde ve yazılı sayfasında."] },
     { v: 9, t: "23 Aralık", m: ["LGS provası: oğlunun Deneme sekmesinde gerçek sınavdaki gibi iki oturum var (50 soru 75 dk, 40 soru 80 dk). Sonuç Rapor'da tek deneme olarak görünür.", "Denemelerde artık yalnız okulda işlenen konulardan soru çıkar."] },

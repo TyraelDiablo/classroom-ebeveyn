@@ -124,3 +124,28 @@ form label.yts input { width: 150px; flex: none; margin: 0; }
 .kalan > summary { cursor: pointer; padding: 6px 2px; }
 .sablon { display: flex; flex-wrap: wrap; gap: 8px; }
 .sablon .btn { white-space: normal; text-align: left; }
+
+/* Kâğıt test */
+.ktk{max-height:38vh;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:4px 10px;margin:6px 0 10px}
+#kt{position:fixed;inset:0;z-index:80;background:#e5e7eb;overflow:auto;color:#111}
+.ktbar{position:sticky;top:0;display:flex;gap:8px;padding:10px;background:var(--card);border-bottom:1px solid var(--line);z-index:2}
+.ktp{background:#fff;max-width:200mm;margin:12px auto;padding:10mm;font-size:11pt;line-height:1.4;color:#111;color-scheme:light}
+.ktp header{display:flex;justify-content:space-between;gap:12px;border-bottom:2px solid #111;padding-bottom:6px;margin-bottom:10px}
+.ktp header b{font-size:13pt}.ktp p{margin:0 0 5px}
+.kts{columns:2;column-gap:9mm;column-rule:1px solid #bbb}
+.kts section{break-inside:avoid;padding-bottom:12px;overflow:hidden}
+.kn{float:left;margin-right:5px}.ktb{border-left:3px solid #999;padding-left:7px;margin:0 0 5px 26px}.ktp table{border-collapse:collapse;font-size:9.5pt;margin:4px 0}.ktp td,.ktp th{border:1px solid #888;padding:2px 5px}
+.ktp svg.fig{max-width:100%;height:auto;display:block;margin:4px auto}
+.kto{margin-top:4px}.kto>div{padding:1px 0}.kto.k2{display:grid;grid-template-columns:1fr 1fr}.kto>div:has(.frac){padding:5px 0}.ktq:has(table){clear:left}
+.ktf{break-inside:avoid;border:1.5px solid #111;border-radius:6px;padding:8px 10px;margin-bottom:12px}.ktf span,.ktp header span{font-size:9.5pt}
+.ktgr{display:grid;grid-template-columns:repeat(5,1fr);gap:7px 10px;margin-top:8px}.ktgr b{display:inline-block;min-width:22px}
+.ktgr i{display:inline-block;width:17px;height:17px;border:1.2px solid #111;border-radius:50%;text-align:center;font:9px/15px sans-serif;margin-right:3px}
+.kta{break-before:page;margin-top:24px;padding-top:12px;border-top:2px dashed #999}.kta li{margin-bottom:5px;break-inside:avoid;font-size:10pt}
+@media(max-width:700px){.ktp{padding:14px;margin:0}.kts{columns:1}.ktgr{grid-template-columns:repeat(2,1fr)}}
+@media print{
+  @page{size:A4;margin:12mm}
+  html,body.ktacik{background:#fff!important}
+  body.ktacik>*:not(#kt){display:none!important}
+  #kt{position:static;overflow:visible;background:#fff}.ktbar{display:none!important}
+  .ktp{max-width:none;margin:0;padding:0}.kts{columns:2}.ktgr{grid-template-columns:repeat(5,1fr)}.kta{border:0;margin:0;padding:0}
+}
