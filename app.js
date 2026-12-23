@@ -1581,13 +1581,15 @@
   // Kural tabanlı: son 7 günün kayıtlarından, sorgulama değil sohbet açan sorular
   // Öğrencinin "Bugünün 10 dakikası" kartı: son 7 gün (student_state "gunluk")
   async function renderPGunluk(el) {
-    const st = (await rest(`student_state?select=value&student_id=eq.${sid()}&key=eq.gunluk`).catch(() => null))?.[0]?.value || {};
+    const al = (k) => rest(`student_state?select=value&student_id=eq.${sid()}&key=eq.${k}`).then((r) => r?.[0]?.value || {}).catch(() => ({}));
+    const [st, pg] = await Promise.all([al("gunluk"), al("paragraf")]);
     if (!el?.isConnected) return;
+    const pr = Object.entries(pg).filter(([d, x]) => x?.n && !x.del && d > ymd(addDays(parseYmd(today()), -7))).map(([, x]) => x), pn = pr.reduce((a, x) => a + x.n, 0);
     const t0 = parseYmd(today()), gun = [6, 5, 4, 3, 2, 1, 0].map((i) => { const d = ymd(addDays(t0, -i)), x = st[d]; return { d, x: x && !x.del && x.n ? x : null }; });
     const say = gun.filter((g) => g.x).length, b = gun[6].x;
     el.innerHTML = `<div class="card"><b>${ic("zap")} Bugünün 10 dakikası</b>
       <div class="small" style="margin:4px 0 8px">${b ? `Bugün yaptı: ${b.ok}/${b.n} doğru (${(b.k || []).map((k) => esc(S.data.ready[k]?.baslik || k)).join(", ")}).` : "Bugün henüz yapmadı."} Son 7 günde ${say} gün.</div>
-      <div class="g7">${gun.map((g) => `<div class="${g.x ? "on" : ""}"><span>${parseYmd(g.d).toLocaleDateString("tr-TR", { weekday: "short" })}</span><b>${g.x ? `${g.x.ok}/${g.x.n}` : "–"}</b></div>`).join("")}</div></div>`;
+      <div class="g7">${gun.map((g) => `<div class="${g.x ? "on" : ""}"><span>${parseYmd(g.d).toLocaleDateString("tr-TR", { weekday: "short" })}</span><b>${g.x ? `${g.x.ok}/${g.x.n}` : "–"}</b></div>`).join("")}</div>${pn ? `<div class="small" style="margin-top:8px">${ic("book-open-text")} Günün paragrafı: son 7 günde ${pr.length} gün, ${pr.reduce((a, x) => a + x.ok, 0)}/${pn} doğru.</div>` : ""}</div>`;
   }
   async function renderSohbet(el, att, missed, exams) {
     const since = ymd(addDays(new Date(), -7));
@@ -1618,6 +1620,7 @@
     draw();
   }
   const YENI = [
+    { v: 8, t: "23 Aralık", m: ["Kontrol › Ödül mağazası: hazır ödülleri tek dokunuşla ekle; kaç günde kazanılacağı yanında yazar.", "Hatırlatma bildirimine dokununca oğlunun günlük çalışması hemen açılır.", "Günün paragrafı: her gün 1 paragraf, 2 soru; Türkçe yazılı hazırlığı bitince Bugün ekranında görünür.", "8. sınıf testlerinde doğru cevap artık uzunluğundan belli olmuyor."] },
     { v: 7, t: "23 Aralık", m: ["Program › Yazılı: bütün derslerin yazılı tarihlerini tek ekranda gir. 5 Ocak ülke geneli Türkçe yazılısı hazır geliyor.", "Oğlunun Bugün ekranında 5 Ocak'a kadar 12 kısa Türkçe çalışması var; ilerlemesi Özet'te görünür.", "Ödevleri artık en üstte; yanında konusundan 5 soruluk ısınma var.", "“Bunu biliyorum”: 3 zor soruyu ipucusuz çözerse konu anlatımı görevi tamamlanmış sayılır.", "3 günden eski yapılmamış görevler tek satırda toplanır, silinmez."] },
     { v: 6, t: "23 Aralık", m: ["8. sınıf dersleri tamamlandı: matematik, fen, Türkçe, inkılap, din ve İngilizcenin bütün konuları konu anlatımı, örnek, 12 soruluk test, kart ve yazılı sorularıyla hazır (Dersler › 8. sınıf).", "İngilizce 8. sınıfın her ünitesinde kelimeler ve diyaloglar var."] },
     { v: 5, t: "23 Aralık", m: ["Akıllı plan artık günde en fazla 1 görev veriyor: önce konu anlatımı, o bitince testi. Yazılısı yaklaşan konular öne geçer.", "Türkçe ve İngilizce de akıllı plana girdi.", "Eklemeden önce hangi gün ne geleceğini gösterir.", "8. sınıfa 18 ders daha eklendi."] },
@@ -1947,16 +1950,26 @@
   }
 
   // ------------------------------------------------------------ ÖDÜL MAĞAZASI (ebeveyn tanımlar)
+  const GUNLUK_PUAN = 40;  // görev 20 + ödev 10 + 5 doğru cevap 10
+  const ODUL_SABLON = [["+30 dk oyun", 120], ["Akşam yemeğini sen seç", 160], ["Film gecesi", 200], ["Hafta sonu 1 saat geç yatma", 200], ["Bir ev işinden muafiyet", 160], ["Kitap ya da dergi", 400], ["Arkadaşlarla buluşma", 400], ["Sinema", 600]];
   async function renderShop(box) {
     const [items, pts] = await Promise.all([
       rest(`reward_items?select=id,title,cost,active&student_id=eq.${sid()}&order=cost`).catch(() => []),
       rest("rpc/points_summary", { method: "POST", body: { p_student: sid() } }).catch(() => null)]);
+    const sab = ODUL_SABLON.map(([t, c], i) => [t, c, i]).filter(([t]) => !items.some((x) => x.title === t));
     box.innerHTML = `
       <div class="muted small">Öğrenci görev, doğru cevap, odak, ödev, okuma ve denemeden puan kazanır (görev 20, doğru 2, odak turu 10, ödev 10, okuma 5 dk'da 1, deneme 15).
         ${pts ? `Şu an <b>${pts.balance}</b> harcanabilir puanı var (toplam ${pts.earned}, seviye ${pts.level}).` : ""}</div>
       ${items.map((it) => `<div class="row"><label class="sw grow"><input type="checkbox" data-act="${it.id}" ${it.active ? "checked" : ""}> <b>${esc(it.title)}</b> · ${it.cost} puan</label>
-        <button class="icon sm" data-idel="${it.id}" title="Sil">${ic("trash-2")}</button></div>`).join("") || `<div class="muted small">Henüz ödül yok. Aşağıdan ekle (ör. +30 dk oyun = 150 puan).</div>`}
+        <button class="icon sm" data-idel="${it.id}" title="Sil">${ic("trash-2")}</button></div>`).join("") || `<div class="muted small">Henüz ödül yok. Hazır ödüllerden birine dokun ya da kendin yaz.</div>`}
+      ${sab.length ? `<div class="small" style="margin-top:4px"><b>Hazır ödüller</b> <span class="muted">Her gün görevini, ödevini ve 10 dakikasını yapan yaklaşık ${GUNLUK_PUAN} puan toplar.</span></div>
+      <div class="sablon">${sab.map(([t, c, i]) => `<button type="button" class="btn small" data-sab="${i}">＋ ${esc(t)} <span class="muted">${c} puan · ~${Math.ceil(c / GUNLUK_PUAN)} gün</span></button>`).join("")}</div>` : ""}
       <form id="if" class="row" style="gap:8px"><input name="t" maxlength="80" required placeholder="Ödül (ör. Sinema)" class="grow"><input name="c" type="number" min="10" max="100000" step="10" required placeholder="Puan" style="width:90px"><button class="btn primary">Ekle</button></form>`;
+    box.querySelectorAll("[data-sab]").forEach((b) => (b.onclick = async () => {
+      const [t, c] = ODUL_SABLON[+b.dataset.sab]; b.disabled = true;
+      try { await rest("reward_items", { method: "POST", prefer: "return=minimal", body: { student_id: sid(), title: t, cost: c } }); toast(`“${t}” eklendi`); renderShop(box); }
+      catch (e) { b.disabled = false; toast(e.message, true); }
+    }));
     box.querySelector("#if").onsubmit = async (ev) => {
       ev.preventDefault();
       try { await rest("reward_items", { method: "POST", prefer: "return=minimal", body: { student_id: sid(), title: ev.target.t.value.trim(), cost: +ev.target.c.value } }); renderShop(box); }

@@ -122,3 +122,5 @@ form label.yts { display: flex; flex-direction: row; align-items: center; gap: 1
 form label.yts .grow { flex: 1; min-width: 0; }
 form label.yts input { width: 150px; flex: none; margin: 0; }
 .kalan > summary { cursor: pointer; padding: 6px 2px; }
+.sablon { display: flex; flex-wrap: wrap; gap: 8px; }
+.sablon .btn { white-space: normal; text-align: left; }
