@@ -2113,15 +2113,23 @@
       student_state: `student_state?select=*&student_id=eq.${q}`,
       parent_notes: `parent_notes?select=*&student_id=eq.${q}`,
       question_reports: `question_reports?select=*&student_id=eq.${q}`,
+      ...Object.fromEntries(["school_courses", "school_grades", "reward_items", "reward_requests", "help_requests", "student_settings", "presence", "audit_log"].map((t) => [t, `${t}?select=*&student_id=eq.${q}`])),
+      ...Object.fromEntries(["family_quiz", "lesson_videos"].map((t) => [t, `${t}?select=*&family_id=eq.${S.me.family_id}`])),
     };
+    const eksik = [];
     const out = { app: "ClasssRoom", created_at: new Date().toISOString(), student: S.student.display_name, tables: {} };
     for (const [k, p] of Object.entries(T)) {
       const rows = [];
       for (let off = 0; ; off += 1000) {
-        let r; try { r = await rest(`${p}&limit=1000&offset=${off}`); } catch (_) { r = []; }
+        let r; try { r = await rest(`${p}&limit=1000&offset=${off}`); } catch (_) { eksik.push(k); break; }
         rows.push(...r); if (r.length < 1000) break;
       }
       out.tables[k] = rows;
+    }
+    if (eksik.length) { // yarım yedek, yedek sanılmasın
+      toast(`Yedek alınamadı: ${eksik.length} bölüm okunamadı. İnterneti denetleyip yeniden dene.`);
+      if (btn) { btn.disabled = false; btn.textContent = "Yedek indir"; }
+      return;
     }
     const blob = new Blob([JSON.stringify(out)], { type: "application/json" });
     const a = document.createElement("a");
