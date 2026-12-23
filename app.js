@@ -1620,6 +1620,7 @@
     draw();
   }
   const YENI = [
+    { v: 10, t: "23 Aralık", m: ["Ocak yazılısının 17 matematik ve fen konusuna 51 zor soru eklendi: konunun Test sekmesinde ve yazılı sayfasında."] },
     { v: 9, t: "23 Aralık", m: ["LGS provası: oğlunun Deneme sekmesinde gerçek sınavdaki gibi iki oturum var (50 soru 75 dk, 40 soru 80 dk). Sonuç Rapor'da tek deneme olarak görünür.", "Denemelerde artık yalnız okulda işlenen konulardan soru çıkar."] },
     { v: 8, t: "23 Aralık", m: ["Kontrol › Ödül mağazası: hazır ödülleri tek dokunuşla ekle; kaç günde kazanılacağı yanında yazar.", "Hatırlatma bildirimine dokununca oğlunun günlük çalışması hemen açılır.", "Günün paragrafı: her gün 1 paragraf, 2 soru; Türkçe yazılı hazırlığı bitince Bugün ekranında görünür.", "8. sınıf testlerinde doğru cevap artık uzunluğundan belli olmuyor."] },
     { v: 7, t: "23 Aralık", m: ["Program › Yazılı: bütün derslerin yazılı tarihlerini tek ekranda gir. 5 Ocak ülke geneli Türkçe yazılısı hazır geliyor.", "Oğlunun Bugün ekranında 5 Ocak'a kadar 12 kısa Türkçe çalışması var; ilerlemesi Özet'te görünür.", "Ödevleri artık en üstte; yanında konusundan 5 soruluk ısınma var.", "“Bunu biliyorum”: 3 zor soruyu ipucusuz çözerse konu anlatımı görevi tamamlanmış sayılır.", "3 günden eski yapılmamış görevler tek satırda toplanır, silinmez."] },
@@ -1669,7 +1670,7 @@
   function questionMap() {
     if (S.qmap) return S.qmap;
     const m = {};
-    for (const l of Object.values(S.lessons || {})) for (const q of l.sorular || []) m[q.id] = q;
+    for (const l of Object.values(S.lessons || {})) for (const q of [...(l.sorular || []), ...(l.zor || [])]) m[q.id] = q;
     for (const st of S.setler || []) for (const q of st.sorular || []) m[q.id] = q;
     return (S.qmap = m);
   }
@@ -1750,8 +1751,8 @@
     else if (tab === "kartlar") pane.innerHTML = `<div class="stack">${l.kartlar.map((k) => `<details class="card"><summary class="prose"><b>${mdi(k.on)}</b></summary><div class="prose">${md(k.arka)}</div></details>`).join("")}</div>`;
     else if (tab === "ornek") pane.innerHTML = `<div class="stack">${l.ornekler.map((e, i) => `<div class="card prose"><div class="muted small">Örnek ${i + 1}</div><b>${esc(e.baslik)}</b>${md(e.soru)}
         <ol>${e.adimlar.map((a) => `<li>${md(a)}</li>`).join("")}</ol><div class="pill ok" style="display:inline-block">Cevap</div> ${md(e.cevap)}</div>`).join("")}</div>`;
-    else pane.innerHTML = `<div class="stack">${l.sorular.map((q, i) => { const y = st.recentById?.[q.id];
-        return `<div class="card prose"><div class="muted small">Soru ${i + 1} · zorluk ${q.zorluk}</div>${q.baglam ? `<blockquote>${md(q.baglam)}</blockquote>` : ""}${md(q.soru)}
+    else pane.innerHTML = `<div class="stack">${[...l.sorular, ...(l.zor || [])].map((q, i) => { const y = st.recentById?.[q.id];
+        return `<div class="card prose"><div class="muted small">${i < l.sorular.length ? `Soru ${i + 1} · zorluk ${q.zorluk}` : `Zor soru ${i + 1 - l.sorular.length}`}</div>${q.baglam ? `<blockquote>${md(q.baglam)}</blockquote>` : ""}${md(q.soru)}
         <div class="stack small">${Object.entries(q.secenekler).map(([k, t]) => `<div class="${k === q.dogru ? "rightopt" : ""}"><b>${k})</b> ${mdi(t)}</div>`).join("")}</div>
         <details><summary class="small">Çözüm</summary>${md(q.cozum)}</details></div>`; }).join("")}</div>`;
     v.querySelector("#back").onclick = () => { if ((history.state?.d || 0) > 0) history.back(); else { S.dCode = null; viewDersler(v); } };
