@@ -705,7 +705,7 @@
   }
   // Türkçe yazılı paketi ve "Bunu biliyorum" ile geçilen konular
   async function renderPPaket(el) {
-    const st = Object.fromEntries((await rest(`student_state?select=key,value&student_id=eq.${sid()}&key=in.(acik,biliyor)`).catch(() => [])).map((x) => [x.key, x.value || {}]));
+    const st = Object.fromEntries((await rest(`student_state?select=key,value&student_id=eq.${sid()}&key=in.(acik,biliyor,prova)`).catch(() => [])).map((x) => [x.key, x.value || {}]));
     if (!el?.isConnected) return;
     const P = (S.data.paketler || []).find((p) => p.sinif === S.student.grade && p.sinav >= today()), A = st.acik || {}, hafta = Date.now() - 7 * 864e5;
     const gecti = Object.entries(st.biliyor || {}).filter(([k, x]) => x?.ok && x.at > hafta && S.data.ready[k]);
@@ -715,6 +715,8 @@
       h += `<div class="card"><b>${ic("graduation-cap")} ${esc(P.baslik)}</b><div class="small" style="margin:4px 0 8px">Yazılıya ${gunFark(P.sinav, today())} gün · ${biten.length} / ${g.length} çalışma tamam</div><div class="bar"><i style="width:${(biten.length / g.length) * 100}%"></i></div>
         ${biten.length ? `<div class="small" style="margin-top:8px">${biten.slice(-3).map((x) => `${x.no}. ${esc(x.baslik)}: ${Math.round(x.p)} / ${x.tam}`).join("<br>")}</div><div class="muted small">Puanları cevap anahtarına bakarak kendisi veriyor.</div>` : ""}</div>`;
     }
+    const pv = Object.values(st.prova || {}).filter((x) => x?.d && !x.del && x.t >= today()).sort((a, b) => (a.t < b.t ? -1 : a.t > b.t ? 1 : a.no - b.no));
+    if (pv.length) h += `<div class="card"><b>${ic("pencil")} Yazılı provaları</b>${pv.map((x) => `<div class="row small" style="margin-top:6px"><span class="grow">${esc(subjName(x.d))} · ${x.top > 1 ? `${x.no}. prova` : "kısa prova"}${x.n < x.s ? ` <span class="muted">(${x.n}/${x.s} soru)</span>` : ""}</span><span class="pill ${x.p >= 70 ? "ok" : x.p >= 50 ? "mid" : "bad"}">${x.p} / 100</span></div>`).join("")}<div class="muted small" style="margin-top:6px">Puanı cevap anahtarına bakarak kendisi veriyor.</div></div>`;
     if (gecti.length) h += `<div class="card small">${ic("check-check")} <b>Bunu biliyorum:</b> bu hafta ${gecti.length} konuyu 3 zor soruyla geçti (${gecti.map(([k]) => esc(S.data.ready[k].baslik)).join(", ")}).</div>`;
     el.innerHTML = h;
   }
@@ -1847,6 +1849,7 @@
     draw();
   }
   const YENI = [
+    { v: 19, t: "23 Aralık", m: ["Oğlunun yazılı sayfasında matematik, fen, din, İngilizce ve sosyal için 100 puanlık ikişer prova var (64 yeni açık uçlu soru). Puanları Özet'te görünür."] },
     { v: 18, t: "23 Aralık", m: ["Koyu tema: sağ üstteki ay düğmesi. Kontrol › Görünüm'den telefonun temasına da uydurabilirsin.", "Aşağı çekip yenileyince artık PIN ya da parmak izi sorulmaz ve bulunduğun sekmede kalırsın."] },
     { v: 17, t: "23 Aralık", m: ["Yazılı takvimi: tatile ya da hafta sonuna denk gelen tarihler kaydetmeden önce sorulur.", "Ocak yazılılarının 396 test sorusu ve açık uçlu soruları tek tek denetlendi; anlatımı kusurlu 9 soru düzeltildi."] },
     { v: 16, t: "23 Aralık", m: ["Bursluluk sınavı (25 Nisan): Program › Yazılı'da “girecek” dersen oğlunun Deneme sekmesinde 80 soruluk 4 deneme açılır. Netleri Özet'te görünür."] },
