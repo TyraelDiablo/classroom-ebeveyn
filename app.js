@@ -328,7 +328,7 @@
         <div class="muted small">${act ? esc(ago(act.at)) + " · " : ""}${esc(pr?.device_name || "")}</div></div></div>` : ""}
       ${rreq.length ? `<div class="card warn"><b>${ic("gift")} Ödül talebi (${rreq.length})</b>${rreq.map((r) => `<div class="row small" style="margin-top:8px"><span class="grow"><b>${esc(r.title)}</b> · ${r.cost} puan<br><span class="muted">${esc(ago(r.created_at))}</span></span>
         <button class="btn sm" data-rr="${r.id}" data-st="reddedildi">Reddet</button><button class="btn sm primary" data-rr="${r.id}" data-st="onaylandi">Onayla</button></div>`).join("")}</div>` : ""}
-      <div id="phelp"></div><div id="pdeneme"></div><div id="pyazili"></div><div id="ppaket"></div><div id="ptakvim"></div><div id="pgunluk"></div><div id="psohbet"></div><div id="pfq"></div><div id="pgoal"></div><div id="psol"></div>
+      <div id="ptel"></div><div id="phelp"></div><div id="pdeneme"></div><div id="pyazili"></div><div id="ppaket"></div><div id="ptakvim"></div><div id="pgunluk"></div><div id="psohbet"></div><div id="pfq"></div><div id="pgoal"></div><div id="psol"></div>
       ${pts ? `<div class="card row"><div class="lvlb">${pts.level}</div><div class="grow"><b>Seviye ${pts.level} · ${esc(LEVELS[Math.min(LEVELS.length - 1, pts.level - 1)])}</b>
         <div class="muted small">Toplam ${pts.earned} puan · harcanabilir ${pts.balance}</div></div><button class="link small" id="gorw">Ödülleri düzenle</button></div>` : ""}
       ${onVac ? `<div class="card okbox">${ic("palmtree")} Tatil modu açık: ${esc(fmtShort(ctl.vacation_from))}–${esc(fmtShort(ctl.vacation_until || ctl.vacation_from))}, günde en fazla ${ctl.vacation_limit_min} dk.</div>` : ""}
@@ -362,7 +362,7 @@
       }).join("") : `<div class="card muted">Son 7 günde test çözülmemiş.</div>`}</div>
       <h2>Bildirimler</h2>
       <div class="card row"><div class="grow small">${notifState()}</div>${"Notification" in window && Notification.permission === "default" ? `<button class="btn" id="nperm">Aç</button>` : ""}</div>`;
-    renderPYeni(v.querySelector("#pyeni")); renderPDeneme(v.querySelector("#pdeneme")); renderPYazili(v.querySelector("#pyazili"), exams); renderPPaket(v.querySelector("#ppaket")); renderPTakvim(v.querySelector("#ptakvim"), ctl); renderSohbet(v.querySelector("#psohbet"), att, missed, exams); renderPGunluk(v.querySelector("#pgunluk"));
+    renderPYeni(v.querySelector("#pyeni")); renderPDeneme(v.querySelector("#pdeneme")); renderTelefon(v.querySelector("#ptel"), true); renderPYazili(v.querySelector("#pyazili"), exams); renderPPaket(v.querySelector("#ppaket")); renderPTakvim(v.querySelector("#ptakvim"), ctl); renderSohbet(v.querySelector("#psohbet"), att, missed, exams); renderPGunluk(v.querySelector("#pgunluk"));
     renderPHelp(v.querySelector("#phelp")); renderPFq(v.querySelector("#pfq"), ws); renderPGoal(v.querySelector("#pgoal"), ws, week); renderPSol(v.querySelector("#psol"));
     v.querySelector("#nf").onsubmit = async (ev) => {
       ev.preventDefault();
@@ -1792,6 +1792,7 @@
     draw();
   }
   const YENI = [
+    { v: 15, t: "23 Aralık", m: ["Kontrol › Oğlunun telefonu: bildirim ve internetsiz çalışma kendiliğinden denetlenir; sorun olursa Özet'te uyarı çıkar. Buradan deneme bildirimi de gönderebilirsin."] },
     { v: 14, t: "23 Aralık", m: ["Dersler › Öğretmene soru inceletme: konuları seç, bağlantıyı gönder. Öğretmen sorulara bakıp sonucu sana mesajla iletir."] },
     { v: 13, t: "23 Aralık", m: ["Özet › İki haftalık deneme: günde 10 dakika, 14 günde 10 gün. Sen başlatırsın, sonunda önceki iki haftayla karşılaştırma çıkar.", "8. sınıf matematik ve fene 34 görselli soru eklendi.", "“Yedek indir” artık okul notlarını da kaydeder; bağlantı koparsa yarım dosya yerine uyarı verir."] },
     { v: 12, t: "23 Aralık", m: ["Dersler › Kâğıt test hazırla: soruları yazdır, kâğıtta çözsün, şıklarını telefonundan girsin. Cevap anahtarı ayrı sayfada çıkar.", "2. dönem matematik ve fen konularına 49 görselli ve zor soru eklendi."] },
@@ -2035,6 +2036,28 @@
     }));
   }
 
+  // Oğlunun telefonu: uygulama kendi denetimini gönderir (state "denetim"). kisa=true → Özet'te yalnız sorun varsa görünür
+  async function renderTelefon(el, kisa) {
+    const D = (await rest(`student_state?select=key,value&student_id=eq.${sid()}&key=eq.denetim`).catch(() => null))?.find?.((x) => x.key === "denetim")?.value || {};
+    if (!el?.isConnected) return;
+    const t = D.tel, e = D.el || {}, B = { acik: [1, "Açık"], "izin-yok": [0, "Kapalı. Oğlun Bugün ekranında Aç'a dokunsun."], engelli: [0, "Engelli. Telefon ayarlarından ClasssRoom bildirimlerine izin verilmeli."], desteklenmiyor: [0, "Desteklenmiyor. Uygulamayı Chrome ya da APK ile açın."] };
+    if (kisa) {
+      if (!t || (B[t.b]?.[0] !== 0 && t.i)) return;
+      el.innerHTML = `<div class="card warn row"><span class="grow small">${ic("smartphone")} <b>Oğlunun telefonu:</b> ${B[t.b]?.[0] === 0 ? "bildirimler gelmiyor" : "dersler internetsiz açılmıyor"}.</span><button class="link small" id="telg">Bak</button></div>`;
+      el.querySelector("#telg").onclick = () => document.querySelector('[data-tab="ayar"]')?.click(); return;
+    }
+    const sat = (ad, d, n) => `<div class="row small" style="padding:6px 0"><span class="pill ${d === 1 ? "ok" : d === 0 ? "bad" : ""}">${d === 1 ? ic("check") : d === 0 ? "!" : "?"}</span><span class="grow"><b>${ad}</b> <span class="muted">${n}</span></span></div>`;
+    const el_ = (k, ok, yok) => [e[k] ?? null, e[k] === 1 ? ok : e[k] === 0 ? yok : "Denenmedi"];
+    el.innerHTML = `${t ? sat("Bildirim", e.b === 0 ? 0 : B[t.b]?.[0] ?? null, e.b === 0 ? "İzin var ama deneme bildirimi görünmedi" : B[t.b]?.[1] || "Bakılamadı") + sat("İnternetsiz çalışma", t.i, t.i ? "Hazır" : "Dersler henüz inmedi") + (t.bos != null && t.bos < 100 ? sat("Boş yer", 0, `${t.bos} MB kaldı`) : "") : `<div class="small">Bilgi, oğlun uygulamayı bir sonraki açışında gelir.</div>`}
+      ${sat("Mikrofon", ...el_("m", "Çalışıyor", "Çalışmıyor"))}${sat("İngilizce ses", ...el_("s", "Çalışıyor", "Duyulmuyor"))}${sat("Ödev fotoğrafı", ...el_("f", "Çalışıyor", "Çalışmıyor"))}
+      <p class="muted small" style="margin:6px 0">Son üçü için oğlun kendi uygulamasında <b>Ayar › Telefon denetimi</b>'ne dokunsun; bir dakika sürer.${t ? ` Son bakış: ${esc(ago(new Date(t.at).toISOString()))}.` : ""}</p>
+      <button class="btn block" id="teld">${ic("bell")} Telefonuna deneme bildirimi gönder</button>`;
+    el.querySelector("#teld").onclick = async (ev) => {
+      const b = ev.currentTarget; b.disabled = true;
+      try { await rest("parent_notes", { method: "POST", prefer: "return=minimal", body: { student_id: sid(), author_id: S.me.id, body: "Deneme bildirimi. Gördüysen dokunup “Gördüm” de." } }); b.innerHTML = `${ic("check")} Gönderildi`; toast("Görünce Özet'te “Gördü” yazar"); }
+      catch (x) { b.disabled = false; toast(x.message, true); }
+    };
+  }
   // ------------------------------------------------------------ KONTROL
   async function viewAyar(v) {
     const c = (await rest(`controls?select=*&student_id=eq.${sid()}`))[0];
@@ -2067,6 +2090,8 @@
         <p class="muted small">Son değişiklik: ${esc(ago(c.updated_at))}. Telefondaki uygulama açılınca ya da en geç birkaç dakika içinde uygulanır.</p>
         <button class="btn primary">Kaydet</button>
       </form>
+      <h2>${ic("smartphone")} Oğlunun telefonu</h2>
+      <div class="card" id="tel"><div class="muted small">Yükleniyor…</div></div>
       <h2>${ic("bell")} Bana gelen bildirimler</h2>
       <form class="card stack" id="npf">
         <label class="sw"><input type="checkbox" name="task"> Görev tamamlanınca</label>
@@ -2110,6 +2135,7 @@
         } catch (e) { toast(e.message, true); }
       };
     }
+    renderTelefon(v.querySelector("#tel"));
     v.querySelector("#cf").onsubmit = async (ev) => {
       ev.preventDefault();
       const f = ev.target;
