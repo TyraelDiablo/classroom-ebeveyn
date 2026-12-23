@@ -117,3 +117,8 @@ i.mc.hi{background:var(--ok)}i.mc.mid{background:#f59e0b}i.mc.lo{background:var(
 .g7 span { display: block; font-size: .75rem; color: var(--muted); }
 .g7 b { font-size: .85rem; }
 .g7 .on { background: var(--accent-soft, #e6eefc); border-color: var(--accent); }
+
+form label.yts { display: flex; flex-direction: row; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line, #ddd); margin: 0; text-align: left; }
+form label.yts .grow { flex: 1; min-width: 0; }
+form label.yts input { width: 150px; flex: none; margin: 0; }
+.kalan > summary { cursor: pointer; padding: 6px 2px; }

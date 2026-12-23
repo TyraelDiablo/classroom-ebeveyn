@@ -290,7 +290,7 @@
       rest(`controls?select=reward_goal_tasks,reward_text,vacation_from,vacation_until,vacation_limit_min&student_id=eq.${sid()}`).then((r) => r[0] || {}).catch(() => ({})),
       rest(`reward_claims?select=week_start&student_id=eq.${sid()}&week_start=eq.${ws}`).catch(() => []),
       rest(`question_reports?select=id,question_id,note,created_at&student_id=eq.${sid()}&resolved=eq.false&order=created_at.desc`).catch(() => []),
-      rest(`school_exams?select=id,exam_date,title&student_id=eq.${sid()}&exam_date=gte.${t}&order=exam_date&limit=3`).catch(() => [])]);
+      rest(`school_exams?select=id,exam_date,subject,title&student_id=eq.${sid()}&exam_date=gte.${t}&order=exam_date&limit=12`).catch(() => [])]);
     const [hwLate, notes, pts, rreq] = await Promise.all([
       rest(`homework?select=title&student_id=eq.${sid()}&done_at=is.null&due_date=lt.${t}&order=due_date`).catch(() => []),
       rest(`parent_notes?select=id,body,created_at,seen_at,author_id&student_id=eq.${sid()}&order=created_at.desc&limit=5`).catch(() => []),
@@ -303,7 +303,8 @@
     const doneW = week.filter((x) => x.p?.status === "bitti").length;
     const usedToday = pr && pr.usage_day === t ? mins(pr.used_sec_today) : 0;
     const online = pr && Date.now() - new Date(pr.last_seen) < 5 * 60_000;
-    const missed = week.filter((x) => x.due_date < t && x.p?.status !== "bitti");
+    const son3 = ymd(addDays(parseYmd(t), -3)), missed = week.filter((x) => x.due_date < t && x.due_date >= son3 && x.p?.status !== "bitti");
+    exams.push(...mebYazili(exams)); exams.sort((a, b) => (a.exam_date < b.exam_date ? -1 : 1));
 
     // test sonuçları: görev+konu bazında grupla
     const groups = {};
@@ -327,7 +328,7 @@
         <div class="muted small">${act ? esc(ago(act.at)) + " · " : ""}${esc(pr?.device_name || "")}</div></div></div>` : ""}
       ${rreq.length ? `<div class="card warn"><b>${ic("gift")} Ödül talebi (${rreq.length})</b>${rreq.map((r) => `<div class="row small" style="margin-top:8px"><span class="grow"><b>${esc(r.title)}</b> · ${r.cost} puan<br><span class="muted">${esc(ago(r.created_at))}</span></span>
         <button class="btn sm" data-rr="${r.id}" data-st="reddedildi">Reddet</button><button class="btn sm primary" data-rr="${r.id}" data-st="onaylandi">Onayla</button></div>`).join("")}</div>` : ""}
-      <div id="phelp"></div><div id="ptakvim"></div><div id="pgunluk"></div><div id="psohbet"></div><div id="pfq"></div><div id="pgoal"></div><div id="psol"></div>
+      <div id="phelp"></div><div id="pyazili"></div><div id="ppaket"></div><div id="ptakvim"></div><div id="pgunluk"></div><div id="psohbet"></div><div id="pfq"></div><div id="pgoal"></div><div id="psol"></div>
       ${pts ? `<div class="card row"><div class="lvlb">${pts.level}</div><div class="grow"><b>Seviye ${pts.level} · ${esc(LEVELS[Math.min(LEVELS.length - 1, pts.level - 1)])}</b>
         <div class="muted small">Toplam ${pts.earned} puan · harcanabilir ${pts.balance}</div></div><button class="link small" id="gorw">Ödülleri düzenle</button></div>` : ""}
       ${onVac ? `<div class="card okbox">${ic("palmtree")} Tatil modu açık: ${esc(fmtShort(ctl.vacation_from))}–${esc(fmtShort(ctl.vacation_until || ctl.vacation_from))}, günde en fazla ${ctl.vacation_limit_min} dk.</div>` : ""}
@@ -343,7 +344,7 @@
         <div class="bar"><i class="ok" style="width:${Math.min(100, (doneW / ctl.reward_goal_tasks) * 100)}%"></i></div>
         ${claims.length ? `<div class="small" style="margin-top:6px">${ic("check")} Bu haftanın ödülü verildi.</div>`
           : doneW >= ctl.reward_goal_tasks ? `<div class="row" style="margin-top:8px"><span class="grow small">Hedefe ulaştı!</span><button class="btn primary" id="claim">Ödülü verdim</button></div>` : ""}</div>` : ""}
-      ${exams.length ? `<div class="card"><b>${ic("calendar-days")} Yaklaşan yazılılar</b>${exams.map((e) => `<div class="row small"><span class="grow">${esc(e.title)}</span><span>${esc(fmtShort(e.exam_date))}</span></div>`).join("")}</div>` : ""}
+      ${exams.length ? `<div class="card"><b>${ic("calendar-days")} Yaklaşan yazılılar</b>${exams.slice(0, 8).map((e) => `<div class="row small"><span class="grow">${esc(e.title)}</span><span>${esc(fmtShort(e.exam_date))}</span></div>`).join("")}</div>` : ""}
       ${reports.length ? `<div class="card warn"><b>${ic("flag")} Bildirilen soru hataları (${reports.length})</b>${reports.map((r) => {
         const q = S.data.questions?.[r.question_id];
         return `<div class="rep"><div class="small muted">${esc(r.question_id)} · ${esc(ago(r.created_at))}${q ? ` · cevap anahtarı: <b>${q.d}</b>` : ""}</div>
@@ -351,7 +352,7 @@
           <button class="link small" data-res="${r.id}">${ic("check")} İncelendi</button></div>`;
       }).join("")}<p class="muted small">Hatalı soruyu Claude'a iletirsen düzeltilip yeni içerik yayınlanır.</p></div>` : ""}
       ${hwLate.length ? `<div class="card warn">${ic("notebook-pen")} Teslim tarihi geçmiş <b>${hwLate.length}</b> ödev var: ${hwLate.slice(0, 3).map((h) => esc(h.title)).join(", ")}. <button class="link" id="gookul">Ödevlere git</button></div>` : ""}
-      ${missed.length ? `<div class="card warn">${ic("triangle-alert")} Bu hafta geçmiş günlerde tamamlanmamış <b>${missed.length}</b> görev var. <button class="link" id="gomiss">Programda gör</button></div>` : ""}
+      ${missed.length ? `<div class="card warn">${ic("triangle-alert")} Son 3 günde tamamlanmamış <b>${missed.length}</b> görev var. <button class="link" id="gomiss">Programda gör</button></div>` : ""}
       <h2>Bugün · ${esc(fmtDay(t))}</h2>
       <div class="stack">${todays.length ? todays.map(taskRow).join("") : `<div class="card muted">Bugün için görev yok. <button class="link" id="goprog">Program ekle</button></div>`}</div>
       <h2>Son test sonuçları</h2>
@@ -361,7 +362,7 @@
       }).join("") : `<div class="card muted">Son 7 günde test çözülmemiş.</div>`}</div>
       <h2>Bildirimler</h2>
       <div class="card row"><div class="grow small">${notifState()}</div>${"Notification" in window && Notification.permission === "default" ? `<button class="btn" id="nperm">Aç</button>` : ""}</div>`;
-    renderPYeni(v.querySelector("#pyeni")); renderPTakvim(v.querySelector("#ptakvim"), ctl); renderSohbet(v.querySelector("#psohbet"), att, missed, exams); renderPGunluk(v.querySelector("#pgunluk"));
+    renderPYeni(v.querySelector("#pyeni")); renderPYazili(v.querySelector("#pyazili"), exams); renderPPaket(v.querySelector("#ppaket")); renderPTakvim(v.querySelector("#ptakvim"), ctl); renderSohbet(v.querySelector("#psohbet"), att, missed, exams); renderPGunluk(v.querySelector("#pgunluk"));
     renderPHelp(v.querySelector("#phelp")); renderPFq(v.querySelector("#pfq"), ws); renderPGoal(v.querySelector("#pgoal"), ws, week); renderPSol(v.querySelector("#psol"));
     v.querySelector("#nf").onsubmit = async (ev) => {
       ev.preventDefault();
@@ -422,6 +423,12 @@
     return S.progView === "hafta" ? viewWeek(box) : viewMonth(box);
   }
 
+  // 3 günden eski, yapılmamış görevler silinmez; tek satırda toplanır
+  function gunListe(list, d) {
+    if (d >= ymd(addDays(parseYmd(today()), -3))) return list.map(taskRow).join("");
+    const kac = list.filter((x) => x.p?.status !== "bitti"), biten = list.filter((x) => x.p?.status === "bitti");
+    return biten.map(taskRow).join("") + (kac.length ? `<details class="kalan"><summary class="muted small">${kac.length} görev kaçırıldı</summary><div class="stack" style="margin-top:8px">${kac.map(taskRow).join("")}</div></details>` : "");
+  }
   async function viewWeek(box) {
     const ws = ymd(S.weekStart), we = ymd(addDays(S.weekStart, 6));
     const [tasks, exams] = await Promise.all([tasksBetween(ws, we),
@@ -431,13 +438,13 @@
       <div class="row nav"><button class="icon" id="pw">‹</button><div class="grow center-t"><b>${esc(fmtShort(ws))} – ${esc(fmtShort(we))}</b>
         <div class="muted small">${school.length ? `Okulun ${school[0].week}. haftası` : "Okul tatili / plan dışı"}</div></div><button class="icon" id="nw">›</button></div>
       ${school.length ? `<details class="card"><summary><b>Okulda bu hafta</b></summary>${school.map((s) => `<div class="small"><b>${esc(subjName(s.subject))}:</b> ${esc(s.topics.join(", "))} <span class="muted">${esc(s.codes.join(" "))}</span></div>`).join("")}</details>` : ""}
-      <div class="row gap"><button class="btn primary grow" id="auto">${ic("sparkles")} Akıllı plan oluştur</button><button class="btn" id="exam" title="Okul yazılısı ekle">${ic("calendar-days")} Yazılı</button><button class="btn" id="copy" title="Geçen haftayı kopyala">${ic("copy")}</button></div>
+      <div class="row gap"><button class="btn primary grow" id="auto">${ic("sparkles")} Akıllı plan oluştur</button><button class="btn" id="exam" title="Yazılı takvimi">${ic("calendar-days")} Yazılı</button><button class="btn" id="copy" title="Geçen haftayı kopyala">${ic("copy")}</button></div>
       ${exams.length ? `<div class="card">${exams.map((e) => `<div class="row small"><b class="grow">${ic("calendar-days")} ${esc(e.title)}</b><span>${esc(fmtShort(e.exam_date))}</span><button class="link small" data-delx="${e.id}">sil</button></div>`).join("")}</div>` : ""}
       ${[0, 1, 2, 3, 4, 5, 6].map((i) => {
         const d = ymd(addDays(S.weekStart, i)), list = tasks.filter((t) => t.due_date === d);
         const mins_ = list.reduce((a, t) => a + t.duration_min, 0);
         return `<div class="day ${d === today() ? "today" : ""}"><div class="row dayhead"><b class="grow">${esc(fmtDay(d))}${tatilGunu(d) ? ` <span class="pill">${esc(tatilGunu(d).ad)}</span>` : ""}</b><span class="muted small">${list.length ? `${mins_} dk` : ""}</span><button class="icon sm" data-add="${d}">${ic("plus")}</button></div>
-          <div class="stack">${list.map(taskRow).join("") || `<div class="muted small empty">Görev yok</div>`}</div></div>`;
+          <div class="stack">${gunListe(list, d) || `<div class="muted small empty">Görev yok</div>`}</div></div>`;
       }).join("")}`;
     box.querySelector("#pw").onclick = () => { S.weekStart = addDays(S.weekStart, -7); viewWeek(box); };
     box.querySelector("#nw").onclick = () => { S.weekStart = addDays(S.weekStart, 7); viewWeek(box); };
@@ -445,7 +452,7 @@
     box.querySelectorAll("[data-task]").forEach((el) => (el.onclick = () => editTask(tasks.find((t) => t.id === el.dataset.task))));
     box.querySelector("#auto").onclick = () => autoPlan(ws, tasks);
     box.querySelector("#copy").onclick = () => copyLastWeek(ws, tasks);
-    box.querySelector("#exam").onclick = () => editExam();
+    box.querySelector("#exam").onclick = () => yaziliTakvimi().catch((x) => toast(x.message, true));
     box.querySelectorAll("[data-delx]").forEach((b) => (b.onclick = async () => {
       if (!confirm("Yazılı silinsin mi? (Oluşturulan tekrar görevleri kalır.)")) return;
       await rest(`school_exams?id=eq.${b.dataset.delx}`, { method: "DELETE" }); render();
@@ -493,13 +500,16 @@
     const okul = [0, 1, 2, 3, 4].filter((i) => !tatilGunu(gun(i)));
     if (!okul.length) return toast("Bu hafta okul tatil; otomatik plan eklenmedi. İstersen elle görev ekleyebilirsin.", true);
     const [st, gecmis, exams, ctl] = await Promise.all([outcomeStats(), tasksBetween(ymd(addDays(parseYmd(ws), -60)), ymd(addDays(parseYmd(ws), -1))),
-      rest(`school_exams?select=exam_date,outcome_codes&student_id=eq.${sid()}&exam_date=gte.${ws}&exam_date=lte.${gun(13)}`).catch(() => []),
+      rest(`school_exams?select=exam_date,subject,outcome_codes&student_id=eq.${sid()}&exam_date=gte.${ws}&exam_date=lte.${gun(13)}`).catch(() => []),
       rest(`controls?select=weekly_mini&student_id=eq.${sid()}`).catch(() => [])]);
     const mm = masteryMap(st.all), t0 = today();
+    exams.push(...mebYazili(exams).filter((e) => e.exam_date <= gun(13)));
+    const biliyor = (await rest(`student_state?select=value&student_id=eq.${sid()}&key=eq.biliyor`).catch(() => []))[0]?.value || {};
     // Boş günler: geçmiş gün, görevi olan gün ve cuma denemesinin geleceği cuma atlanır
     const bos = okul.filter((i) => gun(i) >= t0 && !existing.some((t) => t.due_date === gun(i)) && !(i === 4 && ctl[0]?.weekly_mini !== false));
     if (!bos.length) return toast("Kalan okul günlerinin hepsinde görev var; yeni görev eklenmedi.", true);
     const bitti = new Set(gecmis.concat(existing).filter((t) => t.p?.status === "bitti").map((t) => t.kind + ":" + t.outcome_code));
+    Object.entries(biliyor).forEach(([k, x]) => x?.ok && (bitti.add("konu:" + k), bitti.add("test:" + k)));  // "Bunu biliyorum" ile geçilen konu
     const varMi = (k) => existing.some((t) => t.outcome_code === k);
     const sub = (k) => outcome(k)?.subject;
     const gorev = (k) => {  // konunun sıradaki adımı; ikisi de bittiyse null
@@ -539,6 +549,75 @@
       kind: t.kind, subject: t.subject, outcome_code: t.outcome_code, duration_min: t.duration_min, question_count: t.question_count, note: t.note, created_by: S.me.id }));
     await rest("tasks", { method: "POST", body, prefer: "return=minimal" });
     toast("Kopyalandı"); render();
+  }
+
+  // ------------------------------------------------------------ yazılı takvimi (bütün dersler tek ekranda)
+  const gunFark = (a, b) => Math.round((parseYmd(a) - parseYmd(b)) / 864e5);
+  const yaziliDonem = () => (S.data.takvim?.yazili_donem || []).find((x) => x.u >= today()) || null;
+  // MEB'in ülke geneli ortak yazılıları: aile aynı dersi yakın tarihe girmediyse listeye eklenir
+  const mebYazili = (db) => (S.data.takvim?.yazili || []).filter((y) => y.sinif === S.student.grade && y.t >= today() && !db.some((e) => e.subject === y.ders && Math.abs(gunFark(e.exam_date, y.t)) <= 10))
+    .map((y) => ({ id: null, meb: true, exam_date: y.t, subject: y.ders, title: y.ad, outcome_codes: yaziliKonu(y.ders, y.t) }));
+  // Yazılı konuları: sınavdan önceki 60 günde işlenenler (içeriği hazır olanlar)
+  function yaziliKonu(ders, t) {
+    const bas = ymd(addDays(parseYmd(t), -60));
+    const p = S.data.plans.find((x) => x.grade === S.student.grade && x.subject === ders);
+    return [...new Set((p?.weeks || []).filter((w) => w.end && w.end >= bas && w.start <= t).flatMap((w) => w.codes))].filter((k) => S.data.ready[k]);
+  }
+  async function yaziliTakvimi() {
+    const D = yaziliDonem(), t0 = today(), subjects = S.data.curricula.filter((c) => c.grade === S.student.grade);
+    const db = await rest(`school_exams?select=id,exam_date,subject,title,outcome_codes&student_id=eq.${sid()}&exam_date=gte.${t0}&order=exam_date`);
+    const meb = mebYazili(db), var_ = (s) => db.find((e) => e.subject === s);
+    $sheet.innerHTML = `<div class="sheet-bg"></div><div class="sheet-body">
+      <div class="row"><h2 class="grow">Yazılı takvimi</h2><button class="icon" data-x>${ic("x")}</button></div>
+      <p class="muted small">${D ? `MEB'e göre ${esc(D.ad)}lar ${esc(fmtShort(D.f))}–${esc(fmtShort(D.u))} arasında. ` : ""}Bildiğin tarihleri gir, kalanları boş bırak. Konular okul planından kendiliğinden seçilir.</p>
+      <form id="yt">${subjects.map((c) => { const e = var_(c.subject), m = meb.find((x) => x.subject === c.subject);
+        return `<label class="row yts"><span class="grow">${esc(c.subject_name)}${m ? `<br><span class="muted small">Ülke geneli ortak yazılı</span>` : ""}</span><input type="date" name="${c.subject}" min="${t0}" value="${e?.exam_date || m?.exam_date || ""}"></label>`; }).join("")}
+        <p class="err" id="yte"></p>
+        <div class="row gap"><button type="button" class="link small grow" id="ytd">Konularını seçerek ekle</button><button class="btn primary">Kaydet</button></div></form></div>`;
+    $sheet.className = "sheet";
+    const close = () => ($sheet.className = "sheet hidden");
+    $sheet.querySelector(".sheet-bg").onclick = close; $sheet.querySelector("[data-x]").onclick = close;
+    $sheet.querySelector("#ytd").onclick = () => editExam();
+    $sheet.querySelector("#yt").onsubmit = async (ev) => {
+      ev.preventDefault();
+      const f = ev.target, btn = f.querySelector(".btn.primary"), is = [];
+      for (const c of subjects) {
+        const t = f[c.subject].value, e = var_(c.subject), m = meb.find((x) => x.subject === c.subject);
+        if (t && !e) is.push(["school_exams", { method: "POST", prefer: "return=minimal", body: { student_id: sid(), exam_date: t, subject: c.subject,
+          title: m && m.exam_date === t ? m.title : `${c.subject_name} ${D && t >= D.f && t <= D.u ? D.ad : "yazılı"}`, outcome_codes: yaziliKonu(c.subject, t), created_by: S.me.id } }]);
+        else if (t && e && t !== e.exam_date) is.push([`school_exams?id=eq.${e.id}`, { method: "PATCH", prefer: "return=minimal", body: { exam_date: t } }]);
+        else if (!t && e) is.push([`school_exams?id=eq.${e.id}`, { method: "DELETE", prefer: "return=minimal" }]);
+      }
+      const sil = is.filter(([, o]) => o.method === "DELETE").length;
+      if (sil && !confirm(`${sil} yazılı takvimden silinecek. Devam?`)) return;
+      btn.disabled = true;
+      try { for (const [u, o] of is) await rest(u, o); toast(is.length ? "Yazılı takvimi kaydedildi" : "Değişiklik yok"); close(); render(); }
+      catch (x) { btn.disabled = false; f.querySelector("#yte").textContent = x.message; }
+    };
+  }
+  // Yazılı dönemi yaklaşınca tarih girmeyi hatırlatır
+  function renderPYazili(el, exams) {
+    const D = yaziliDonem(); if (!el || !D) return;
+    const kalan = gunFark(D.f, today()), dersler = S.data.curricula.filter((c) => c.grade === S.student.grade);
+    const girilen = new Set(exams.filter((e) => e.exam_date <= D.u && !e.meb).map((e) => e.subject)).size;
+    if (kalan > 21 || girilen >= dersler.length) return;
+    el.innerHTML = `<div class="card row"><span class="grow">${ic("calendar-days")} <b>${esc(D.ad)}lar ${kalan > 0 ? `${kalan} gün sonra başlıyor` : "başladı"}</b><br><span class="muted small">${girilen ? `${girilen} / ${dersler.length} dersin tarihi girildi.` : "Tarihleri girersen plan ve hazırlık ona göre kurulur."}</span></span><button class="btn primary" id="ytac">Tarihleri gir</button></div>`;
+    el.querySelector("#ytac").onclick = () => yaziliTakvimi();
+  }
+  // Türkçe yazılı paketi ve "Bunu biliyorum" ile geçilen konular
+  async function renderPPaket(el) {
+    const st = Object.fromEntries((await rest(`student_state?select=key,value&student_id=eq.${sid()}&key=in.(acik,biliyor)`).catch(() => [])).map((x) => [x.key, x.value || {}]));
+    if (!el?.isConnected) return;
+    const P = (S.data.paketler || []).find((p) => p.sinif === S.student.grade && p.sinav >= today()), A = st.acik || {}, hafta = Date.now() - 7 * 864e5;
+    const gecti = Object.entries(st.biliyor || {}).filter(([k, x]) => x?.ok && x.at > hafta && S.data.ready[k]);
+    let h = "";
+    if (P) {
+      const g = P.gunler.map((x) => ({ ...x, bitti: x.q.every(([id]) => A[id] && !A[id].del), p: x.q.reduce((a, [id, n]) => a + (A[id] ? (+A[id].s / 2) * n : 0), 0), tam: x.q.reduce((a, [, n]) => a + n, 0) })), biten = g.filter((x) => x.bitti);
+      h += `<div class="card"><b>${ic("graduation-cap")} ${esc(P.baslik)}</b><div class="small" style="margin:4px 0 8px">Yazılıya ${gunFark(P.sinav, today())} gün · ${biten.length} / ${g.length} çalışma tamam</div><div class="bar"><i style="width:${(biten.length / g.length) * 100}%"></i></div>
+        ${biten.length ? `<div class="small" style="margin-top:8px">${biten.slice(-3).map((x) => `${x.no}. ${esc(x.baslik)}: ${Math.round(x.p)} / ${x.tam}`).join("<br>")}</div><div class="muted small">Puanları cevap anahtarına bakarak kendisi veriyor.</div>` : ""}</div>`;
+    }
+    if (gecti.length) h += `<div class="card small">${ic("check-check")} <b>Bunu biliyorum:</b> bu hafta ${gecti.length} konuyu 3 zor soruyla geçti (${gecti.map(([k]) => esc(S.data.ready[k].baslik)).join(", ")}).</div>`;
+    el.innerHTML = h;
   }
 
   // ------------------------------------------------------------ okul yazılısı
@@ -1539,6 +1618,7 @@
     draw();
   }
   const YENI = [
+    { v: 7, t: "23 Aralık", m: ["Program › Yazılı: bütün derslerin yazılı tarihlerini tek ekranda gir. 5 Ocak ülke geneli Türkçe yazılısı hazır geliyor.", "Oğlunun Bugün ekranında 5 Ocak'a kadar 12 kısa Türkçe çalışması var; ilerlemesi Özet'te görünür.", "Ödevleri artık en üstte; yanında konusundan 5 soruluk ısınma var.", "“Bunu biliyorum”: 3 zor soruyu ipucusuz çözerse konu anlatımı görevi tamamlanmış sayılır.", "3 günden eski yapılmamış görevler tek satırda toplanır, silinmez."] },
     { v: 6, t: "23 Aralık", m: ["8. sınıf dersleri tamamlandı: matematik, fen, Türkçe, inkılap, din ve İngilizcenin bütün konuları konu anlatımı, örnek, 12 soruluk test, kart ve yazılı sorularıyla hazır (Dersler › 8. sınıf).", "İngilizce 8. sınıfın her ünitesinde kelimeler ve diyaloglar var."] },
     { v: 5, t: "23 Aralık", m: ["Akıllı plan artık günde en fazla 1 görev veriyor: önce konu anlatımı, o bitince testi. Yazılısı yaklaşan konular öne geçer.", "Türkçe ve İngilizce de akıllı plana girdi.", "Eklemeden önce hangi gün ne geleceğini gösterir.", "8. sınıfa 18 ders daha eklendi."] },
     { v: 4, t: "23 Aralık", m: ["Oğlunun Bugün ekranında tek düğmeyle başlayan “Bugünün 10 dakikası” var: okulda o hafta işlenen iki konudan 3 hatırlatma ve 6 soru. Yaptığı günler Özet'te görünür."] },
