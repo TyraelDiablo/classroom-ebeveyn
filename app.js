@@ -327,7 +327,7 @@
         <div class="muted small">${act ? esc(ago(act.at)) + " · " : ""}${esc(pr?.device_name || "")}</div></div></div>` : ""}
       ${rreq.length ? `<div class="card warn"><b>${ic("gift")} Ödül talebi (${rreq.length})</b>${rreq.map((r) => `<div class="row small" style="margin-top:8px"><span class="grow"><b>${esc(r.title)}</b> · ${r.cost} puan<br><span class="muted">${esc(ago(r.created_at))}</span></span>
         <button class="btn sm" data-rr="${r.id}" data-st="reddedildi">Reddet</button><button class="btn sm primary" data-rr="${r.id}" data-st="onaylandi">Onayla</button></div>`).join("")}</div>` : ""}
-      <div id="phelp"></div><div id="ptakvim"></div><div id="psohbet"></div><div id="pfq"></div><div id="pgoal"></div><div id="psol"></div>
+      <div id="phelp"></div><div id="ptakvim"></div><div id="pgunluk"></div><div id="psohbet"></div><div id="pfq"></div><div id="pgoal"></div><div id="psol"></div>
       ${pts ? `<div class="card row"><div class="lvlb">${pts.level}</div><div class="grow"><b>Seviye ${pts.level} · ${esc(LEVELS[Math.min(LEVELS.length - 1, pts.level - 1)])}</b>
         <div class="muted small">Toplam ${pts.earned} puan · harcanabilir ${pts.balance}</div></div><button class="link small" id="gorw">Ödülleri düzenle</button></div>` : ""}
       ${onVac ? `<div class="card okbox">${ic("palmtree")} Tatil modu açık: ${esc(fmtShort(ctl.vacation_from))}–${esc(fmtShort(ctl.vacation_until || ctl.vacation_from))}, günde en fazla ${ctl.vacation_limit_min} dk.</div>` : ""}
@@ -361,7 +361,7 @@
       }).join("") : `<div class="card muted">Son 7 günde test çözülmemiş.</div>`}</div>
       <h2>Bildirimler</h2>
       <div class="card row"><div class="grow small">${notifState()}</div>${"Notification" in window && Notification.permission === "default" ? `<button class="btn" id="nperm">Aç</button>` : ""}</div>`;
-    renderPYeni(v.querySelector("#pyeni")); renderPTakvim(v.querySelector("#ptakvim"), ctl); renderSohbet(v.querySelector("#psohbet"), att, missed, exams);
+    renderPYeni(v.querySelector("#pyeni")); renderPTakvim(v.querySelector("#ptakvim"), ctl); renderSohbet(v.querySelector("#psohbet"), att, missed, exams); renderPGunluk(v.querySelector("#pgunluk"));
     renderPHelp(v.querySelector("#phelp")); renderPFq(v.querySelector("#pfq"), ws); renderPGoal(v.querySelector("#pgoal"), ws, week); renderPSol(v.querySelector("#psol"));
     v.querySelector("#nf").onsubmit = async (ev) => {
       ev.preventDefault();
@@ -1511,6 +1511,16 @@
     };
   }
   // Kural tabanlı: son 7 günün kayıtlarından, sorgulama değil sohbet açan sorular
+  // Öğrencinin "Bugünün 10 dakikası" kartı: son 7 gün (student_state "gunluk")
+  async function renderPGunluk(el) {
+    const st = (await rest(`student_state?select=value&student_id=eq.${sid()}&key=eq.gunluk`).catch(() => null))?.[0]?.value || {};
+    if (!el?.isConnected) return;
+    const t0 = parseYmd(today()), gun = [6, 5, 4, 3, 2, 1, 0].map((i) => { const d = ymd(addDays(t0, -i)), x = st[d]; return { d, x: x && !x.del && x.n ? x : null }; });
+    const say = gun.filter((g) => g.x).length, b = gun[6].x;
+    el.innerHTML = `<div class="card"><b>${ic("zap")} Bugünün 10 dakikası</b>
+      <div class="small" style="margin:4px 0 8px">${b ? `Bugün yaptı: ${b.ok}/${b.n} doğru (${(b.k || []).map((k) => esc(S.data.ready[k]?.baslik || k)).join(", ")}).` : "Bugün henüz yapmadı."} Son 7 günde ${say} gün.</div>
+      <div class="g7">${gun.map((g) => `<div class="${g.x ? "on" : ""}"><span>${parseYmd(g.d).toLocaleDateString("tr-TR", { weekday: "short" })}</span><b>${g.x ? `${g.x.ok}/${g.x.n}` : "–"}</b></div>`).join("")}</div></div>`;
+  }
   async function renderSohbet(el, att, missed, exams) {
     const since = ymd(addDays(new Date(), -7));
     const [rd, hw] = await Promise.all([
@@ -1540,6 +1550,7 @@
     draw();
   }
   const YENI = [
+    { v: 4, t: "23 Aralık", m: ["Oğlunun Bugün ekranında tek düğmeyle başlayan “Bugünün 10 dakikası” var: okulda o hafta işlenen iki konudan 3 hatırlatma ve 6 soru. Yaptığı günler Özet'te görünür."] },
     { v: 3, t: "23 Aralık", m: ["Dersler › 8. sınıf: konular, oğlunun 2027-2028'de göreceği yeni programa (Maarif Modeli) göre yeniden düzenlendi. İngilizce o yıl da eski programda kalıyor.", "Yeni programda olmayan konular “Ek konular” başlığında duruyor; denemelere girmez.", "8. sınıfa 6 yeni ders eklendi."] },
     { v: 2, t: "23 Aralık", m: ["Özet: haftalık sohbet önerisi ve MEB okul takvimi; tatil modu tek dokunuşla ayarlanır.", "Akıllı plan tatil günlerine görev koymaz; Program'da tatiller yazar.", "Okul › ödevler: oğlunun eklediği ödev fotoğrafı görünür.", "Özet: aylık meydan okumalar. Rapor › Analiz: en verimli saatler."] },
     { v: 1, t: "17 Aralık", m: ["Dersler › konu › Videolar: konuya video ekleme.", "Özet: İngilizce Dinle & Konuş, oyun süresi, yazdığı çözümler, LGS hedefi.", "Analiz: denemelerde en çok net kaybettiği konular."] },

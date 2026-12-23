@@ -111,3 +111,9 @@ i.mc.hi{background:var(--ok)}i.mc.mid{background:#f59e0b}i.mc.lo{background:var(
 .saat .sb span { display: block; height: 100%; background: var(--accent, #2563eb); border-radius: 6px; }
 .saat.best { font-weight: 700; } .saat.best .sb span { background: var(--ok, #16a34a); }
 .saat .sp { text-align: right; } .saat .sn { white-space: nowrap; }
+
+.g7 { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; text-align: center; }
+.g7 div { border: 1px solid var(--line); border-radius: 10px; padding: 6px 0; }
+.g7 span { display: block; font-size: .75rem; color: var(--muted); }
+.g7 b { font-size: .85rem; }
+.g7 .on { background: var(--accent-soft, #e6eefc); border-color: var(--accent); }
