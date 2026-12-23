@@ -967,6 +967,37 @@
     };
     ciz();
   }
+  // Öğretmen soru incelemesi: konu kodları bağlantıda taşınır; öğrenci bilgisi ve giriş yoktur (inceleme.html)
+  async function ogretmeneGonder(ders) {
+    await loadLessons();
+    const g = S.dGrade || S.student.grade, C = S.data.curricula.filter((c) => c.grade === g); let sub = ders || C[0].subject;
+    const ciz = () => {
+      const c = C.find((x) => x.subject === sub), hepsi = c.themes.flatMap((t) => t.outcomes).filter((o) => S.lessons[o.code]);
+      const yk = g === S.student.grade ? yaziliKonu(sub, today()) : [], secili = new Set((yk.length ? yk : hepsi.map((o) => o.code)).slice(-3));
+      $sheet.innerHTML = `<div class="sheet-bg"></div><div class="sheet-body">
+        <div class="row"><h2 class="grow">${ic("search-check")} Öğretmene inceletme</h2><button class="icon" data-x>${ic("x")}</button></div>
+        <p class="muted small">Soruları yapay zekâ hazırladı. Öğretmen bağlantıyı açar, sorulara “Uygun” ya da “Sorunlu” der ve sonucu sana mesajla gönderir. Oğlunla ilgili hiçbir bilgi görmez.</p>
+        <form id="of"><label>Ders<select name="ders">${C.map((x) => `<option value="${x.subject}" ${x.subject === sub ? "selected" : ""}>${esc(x.subject_name)}</option>`).join("")}</select></label>
+          <b class="small">Konular (en çok 10)</b>
+          <div class="ktk">${hepsi.map((o) => { const L = S.lessons[o.code]; return `<label class="sw"><input type="checkbox" name="k" value="${o.code}" data-n="${L.sorular.length + (L.zor || []).length}" ${secili.has(o.code) ? "checked" : ""}> <span class="grow small">${esc(L.baslik)}</span></label>`; }).join("")}</div>
+          <p class="small" id="os"></p><div class="row" style="gap:8px"><button type="button" class="btn" id="ogor">Önce ben göreyim</button><button class="btn primary grow">Bağlantıyı gönder</button></div></form></div>`;
+      $sheet.className = "sheet";
+      const close = () => ($sheet.className = "sheet hidden"), f = $sheet.querySelector("#of"), sec = () => [...f.querySelectorAll("[name=k]:checked")];
+      $sheet.querySelector(".sheet-bg").onclick = close; $sheet.querySelector("[data-x]").onclick = close;
+      const say = () => { const k = sec(), n = k.reduce((a, x) => a + +x.dataset.n, 0); f.querySelector("#os").textContent = !k.length ? "En az bir konu seç." : k.length > 10 ? "En çok 10 konu seç." : `${n} soru, yaklaşık ${Math.max(5, Math.round((n * 0.75) / 5) * 5)} dakika.${n > 60 ? " Az konu seçersen bitirmesi kolaylaşır." : ""}`; return k.length > 0 && k.length <= 10; };
+      f.ders.onchange = () => { sub = f.ders.value; ciz(); }; f.querySelector(".ktk").onchange = say; say();
+      const ilk = sec()[0]; if (ilk) { const kt = f.querySelector(".ktk"); kt.scrollTop += ilk.getBoundingClientRect().top - kt.getBoundingClientRect().top - 12; }
+      const url = () => new URL(`inceleme.html#k=${sec().map((x) => x.value).join(",")}`, location.href).href;
+      f.querySelector("#ogor").onclick = () => { if (say()) window.open(url(), "_blank", "noopener"); };
+      f.onsubmit = async (ev) => {
+        ev.preventDefault(); if (!say()) return;
+        const text = `Merhaba hocam, oğlumun evde çözdüğü ${c.subject_name} sorularına uygun olduğunuzda bakabilir misiniz? Her soruda Uygun ya da Sorunlu'ya dokunmanız yeter, giriş gerekmiyor.`, u = url();
+        if (navigator.share) { try { await navigator.share({ text, url: u }); close(); return; } catch (e) { if (e.name === "AbortError") return; } }
+        try { await navigator.clipboard.writeText(`${text}\n${u}`); toast("Mesaj kopyalandı, öğretmene yapıştır"); close(); } catch (_) { window.prompt("Bu mesajı kopyala:", `${text}\n${u}`); }
+      };
+    };
+    ciz();
+  }
   function ktGoster(qs, ders, not) {
     const o = document.createElement("div"); o.id = "kt";
     const tarih = new Date().toLocaleDateString("tr-TR", { day: "numeric", month: "long", year: "numeric" });
@@ -1013,6 +1044,7 @@
       ${own && recent.length ? `<div class="card"><b>${ic("graduation-cap")} Son çalıştığı konular</b>${recent.map((a) => { const o = outcome(a.outcome_code), x = st.by[a.outcome_code];
         return `<div class="row small" data-code="${a.outcome_code}" style="cursor:pointer;margin-top:6px"><span class="grow">${esc(o?.title || a.outcome_code)} <span class="muted">· ${esc(subjName(o?.subject))}</span></span><span class="muted">${esc(ago(a.answered_at))}</span><span class="pill ${pct(x) >= 70 ? "ok" : pct(x) >= 50 ? "mid" : "bad"}">${x.ok}/${x.n}</span></div>`; }).join("")}</div>` : ""}
       <button class="btn block" id="ktac" style="margin-bottom:10px">${ic("printer")} Kâğıt test hazırla</button>
+      <button class="btn block" id="ogac" style="margin-bottom:10px">${ic("search-check")} Öğretmene soru inceletme</button>
       <div class="chips">${subjects.map((x) => `<button class="chip ${x.subject === c.subject ? "on" : ""}" data-subj="${x.subject}">${esc(x.subject_name)}</button>`).join("")}</div>
       <div class="muted small" style="margin:-4px 0 8px">${S.dGrade}. sınıf ${esc(c.subject_name)}: ${nAll(c)} konu · ${nReady(c)} konunun içeriği hazır</div>
       ${thisWeek.filter((w) => w.subject === c.subject).map((w) => `<div class="card small">${ic("pin")} Bu hafta okulda: <b>${esc(w.topics.join(", "))}</b></div>`).join("")}
@@ -1022,6 +1054,7 @@
           <div class="grow"><b>${esc(o.title)}</b><div class="muted small">${esc(o.code)}${o.week ? ` · ${o.week}. hafta` : ""}${ready ? ` · ${L[o.code].sorular.length} soru${L[o.code].kartlar ? ` · ${L[o.code].kartlar.length} kart` : ""}` : " · içerik hazırlanıyor"}</div></div>
           ${x ? `<span class="pill ${pct(x) >= 70 ? "ok" : pct(x) >= 50 ? "mid" : "bad"}">${x.ok}/${x.n}</span>` : ready ? `<span class="pill">çalışılmadı</span>` : ""}
           ${ready ? `<span class="muted">›</span>` : ""}</div>`; }).join("")}</div>`).join("")}`;
+    v.querySelector("#ogac").onclick = () => ogretmeneGonder(c.subject).catch((x) => toast(x.message, true));
     v.querySelector("#ktac").onclick = () => kagitTest(c.subject).catch((x) => toast(x.message, true));
     v.querySelectorAll("[data-subj]").forEach((b) => (b.onclick = () => { S.dSubj = b.dataset.subj; viewDersler(v); }));
     v.querySelectorAll("[data-grade]").forEach((b) => (b.onclick = () => { S.dGrade = +b.dataset.grade; viewDersler(v); }));
@@ -1759,6 +1792,7 @@
     draw();
   }
   const YENI = [
+    { v: 14, t: "23 Aralık", m: ["Dersler › Öğretmene soru inceletme: konuları seç, bağlantıyı gönder. Öğretmen sorulara bakıp sonucu sana mesajla iletir."] },
     { v: 13, t: "23 Aralık", m: ["Özet › İki haftalık deneme: günde 10 dakika, 14 günde 10 gün. Sen başlatırsın, sonunda önceki iki haftayla karşılaştırma çıkar.", "8. sınıf matematik ve fene 34 görselli soru eklendi.", "“Yedek indir” artık okul notlarını da kaydeder; bağlantı koparsa yarım dosya yerine uyarı verir."] },
     { v: 12, t: "23 Aralık", m: ["Dersler › Kâğıt test hazırla: soruları yazdır, kâğıtta çözsün, şıklarını telefonundan girsin. Cevap anahtarı ayrı sayfada çıkar.", "2. dönem matematik ve fen konularına 49 görselli ve zor soru eklendi."] },
     { v: 11, t: "23 Aralık", m: ["Matematik ve fene grafikli, şekilli 35 soru; sosyal, din ve İngilizceye 33 zor soru eklendi. Denemelerde ve LGS provasında da çıkarlar.", "Yazılı tarihleri belli değilse hatırlatmayı 3 gün erteleyebilirsin."] },
