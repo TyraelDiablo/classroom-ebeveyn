@@ -51,7 +51,7 @@
       method: "POST", headers: { apikey: CFG.anonKey, "Content-Type": "application/json" }, body: JSON.stringify(body),
     });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(j.error_description || j.msg || "Giriş başarısız");
+    if (!r.ok) throw Object.assign(new Error(j.error_description || j.msg || "Giriş başarısız"), { status: r.status });
     S.session = { access: j.access_token, refresh: j.refresh_token, uid: j.user.id, exp: Date.now() + (j.expires_in - 60) * 1000 };
     localStorage.setItem(LS, JSON.stringify(S.session));
   }
@@ -59,7 +59,7 @@
     if (!S.session) throw new Error("oturum yok");
     if (Date.now() > S.session.exp) {
       try { await auth("refresh_token", { refresh_token: S.session.refresh }); }
-      catch (e) { logout(); throw e; }
+      catch (e) { if (e.status >= 400 && e.status < 500 && e.status !== 429) logout(); throw e; }
     }
     return S.session.access;
   }
@@ -84,7 +84,16 @@
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
     const rec = recoveryFromHash();
     if (rec) return renderNewPassword(rec);
-    if (S.session) await loadMe().catch(() => logout());
+    if (S.session) {
+      try { await loadMe(); }
+      catch (e) { // yalnız bağlantı yoksa oturum korunur
+        if (S.session && !e.status) {
+          document.body.insertAdjacentHTML("beforeend", `<div class="card" id="noconn" style="position:fixed;inset:35% 20px auto;text-align:center;z-index:99"><b>İnternet bağlantısı yok</b><p class="muted small">Oturumun açık. Bağlanınca kendiliğinden devam eder.</p><button class="btn primary" onclick="location.reload()">Tekrar dene</button></div>`);
+          addEventListener("online", () => location.reload()); return;
+        }
+        logout();
+      }
+    }
     maybeLock();
     const hp = new URLSearchParams(location.hash.slice(1)), th = hp.get("test");
     if (hp.get("tab") && S.me) S.tab = hp.get("tab");
@@ -306,6 +315,7 @@
     const results = Object.values(groups).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 6);
 
     v.innerHTML = `
+      <div id="pyeni"></div>
       <div class="grid2">
         <div class="card stat"><div class="muted small">Son görülme</div><div class="big ${online ? "ok" : ""}">${online ? "● Çevrimiçi" : esc(ago(pr?.last_seen))}</div><div class="muted small">${esc(pr?.device_name || "")}</div></div>
         <div class="card stat"><div class="muted small">Bugün çalışma</div><div class="big">${usedToday} dk</div><div class="muted small">uygulamada aktif süre</div></div>
@@ -317,7 +327,7 @@
         <div class="muted small">${act ? esc(ago(act.at)) + " · " : ""}${esc(pr?.device_name || "")}</div></div></div>` : ""}
       ${rreq.length ? `<div class="card warn"><b>${ic("gift")} Ödül talebi (${rreq.length})</b>${rreq.map((r) => `<div class="row small" style="margin-top:8px"><span class="grow"><b>${esc(r.title)}</b> · ${r.cost} puan<br><span class="muted">${esc(ago(r.created_at))}</span></span>
         <button class="btn sm" data-rr="${r.id}" data-st="reddedildi">Reddet</button><button class="btn sm primary" data-rr="${r.id}" data-st="onaylandi">Onayla</button></div>`).join("")}</div>` : ""}
-      <div id="phelp"></div><div id="pfq"></div><div id="pgoal"></div><div id="psol"></div>
+      <div id="phelp"></div><div id="ptakvim"></div><div id="psohbet"></div><div id="pfq"></div><div id="pgoal"></div><div id="psol"></div>
       ${pts ? `<div class="card row"><div class="lvlb">${pts.level}</div><div class="grow"><b>Seviye ${pts.level} · ${esc(LEVELS[Math.min(LEVELS.length - 1, pts.level - 1)])}</b>
         <div class="muted small">Toplam ${pts.earned} puan · harcanabilir ${pts.balance}</div></div><button class="link small" id="gorw">Ödülleri düzenle</button></div>` : ""}
       ${onVac ? `<div class="card okbox">${ic("palmtree")} Tatil modu açık: ${esc(fmtShort(ctl.vacation_from))}–${esc(fmtShort(ctl.vacation_until || ctl.vacation_from))}, günde en fazla ${ctl.vacation_limit_min} dk.</div>` : ""}
@@ -351,6 +361,7 @@
       }).join("") : `<div class="card muted">Son 7 günde test çözülmemiş.</div>`}</div>
       <h2>Bildirimler</h2>
       <div class="card row"><div class="grow small">${notifState()}</div>${"Notification" in window && Notification.permission === "default" ? `<button class="btn" id="nperm">Aç</button>` : ""}</div>`;
+    renderPYeni(v.querySelector("#pyeni")); renderPTakvim(v.querySelector("#ptakvim"), ctl); renderSohbet(v.querySelector("#psohbet"), att, missed, exams);
     renderPHelp(v.querySelector("#phelp")); renderPFq(v.querySelector("#pfq"), ws); renderPGoal(v.querySelector("#pgoal"), ws, week); renderPSol(v.querySelector("#psol"));
     v.querySelector("#nf").onsubmit = async (ev) => {
       ev.preventDefault();
@@ -425,7 +436,7 @@
       ${[0, 1, 2, 3, 4, 5, 6].map((i) => {
         const d = ymd(addDays(S.weekStart, i)), list = tasks.filter((t) => t.due_date === d);
         const mins_ = list.reduce((a, t) => a + t.duration_min, 0);
-        return `<div class="day ${d === today() ? "today" : ""}"><div class="row dayhead"><b class="grow">${esc(fmtDay(d))}</b><span class="muted small">${list.length ? `${mins_} dk` : ""}</span><button class="icon sm" data-add="${d}">${ic("plus")}</button></div>
+        return `<div class="day ${d === today() ? "today" : ""}"><div class="row dayhead"><b class="grow">${esc(fmtDay(d))}${tatilGunu(d) ? ` <span class="pill">${esc(tatilGunu(d).ad)}</span>` : ""}</b><span class="muted small">${list.length ? `${mins_} dk` : ""}</span><button class="icon sm" data-add="${d}">${ic("plus")}</button></div>
           <div class="stack">${list.map(taskRow).join("") || `<div class="muted small empty">Görev yok</div>`}</div></div>`;
       }).join("")}`;
     box.querySelector("#pw").onclick = () => { S.weekStart = addDays(S.weekStart, -7); viewWeek(box); };
@@ -499,14 +510,18 @@
       .concat(weakCodes.map((k) => ({ kind: "test", subject: outcome(k)?.subject, outcome_code: k, duration_min: 15, question_count: 8, d: 5, note: "Tekrar sonrası kontrol" })));
     if (!drafts.length && !extra.length) return toast(skipped.length ? `Bu haftanın konularının içeriği henüz yok (${skipped.join(", ")}).` : "Eklenecek yeni görev yok.", true);
     // Hafta içine dağıt: her konu kendi içinde sıralı (konu→örnek aynı gün, test ertesi gün)
+    const acik = [0, 1, 2, 3, 4].filter((i) => !tatilGunu(ymd(addDays(parseYmd(ws), i))));
+    if (!acik.length) return toast("Bu hafta okul tatil; otomatik plan eklenmedi. İstersen elle görev ekleyebilirsin.", true);
+    if (tatilGunu(ymd(addDays(parseYmd(ws), 5)))) extra.forEach((x) => (x.d = acik[acik.length - 1]));
     const load = [0, 0, 0, 0, 0];
     existing.forEach((t) => { const i = (parseYmd(t.due_date) - parseYmd(ws)) / 864e5; if (i < 5) load[i] += t.duration_min; });
     const rows = [];
     for (const [k, o, te] of drafts) {
-      let best = 0;
-      for (let i = 0; i < 4; i++) if (load[i] + load[i + 1] < load[best] + load[best + 1]) best = i;
-      load[best] += k.duration_min + o.duration_min; load[best + 1] += te.duration_min;
-      rows.push({ ...k, d: best }, { ...o, d: best }, { ...te, d: best + 1 });
+      // konu + örnek aynı gün, test sonraki okul günü (tek gün açıksa aynı gün)
+      const pairs = acik.length > 1 ? acik.slice(0, -1).map((a, n) => [a, acik[n + 1]]) : [[acik[0], acik[0]]];
+      const [a, b] = pairs.reduce((m, x) => (load[x[0]] + load[x[1]] < load[m[0]] + load[m[1]] ? x : m));
+      load[a] += k.duration_min + o.duration_min; load[b] += te.duration_min;
+      rows.push({ ...k, d: a }, { ...o, d: a }, { ...te, d: b });
     }
     rows.push(...extra);
     const msg = `${drafts.length} yeni konu için ${rows.length - extra.length} görev${extra.length ? ` + zayıf ${weakCodes.length} konu için cumartesi ${extra.length} tekrar/test görevi` : ""} eklenecek${skipped.length ? ` (içeriği olmayan ${skipped.length} konu atlandı)` : ""}. Devam?`;
@@ -1473,6 +1488,68 @@
     }
   }
 
+  // ------------------------------------------------------------ Faz J: takvim, haftalık sohbet önerisi, "Ne yeni?"
+  const takvim = () => S.data.takvim?.gunler || [];
+  const tatilGunu = (d) => takvim().find((x) => d >= x.f && d <= x.u);
+  function renderPTakvim(el, ctl) {
+    const t = today(), T = takvim(), cur = tatilGunu(t), next = cur || T.find((x) => x.f > t);
+    if (!next) { el.innerHTML = `<div class="card small muted">${ic("calendar-days")} Yeni okul yılının MEB takvimi henüz yüklenmedi.</div>`; return; }
+    const n = Math.round((parseYmd(next.f) - parseYmd(t)) / 864e5);
+    const covered = ctl.vacation_from && ctl.vacation_from <= next.f && (ctl.vacation_until || ctl.vacation_from) >= next.u;
+    const offer = next.tur === "okul" && !covered && n <= 21 && next.u >= t;
+    el.innerHTML = `<div class="card"><div class="row"><span class="grow">${ic(cur ? "palmtree" : "calendar-days")} <b>${esc(next.ad)}</b><br><span class="muted small">${esc(fmtShort(next.f))}${next.u !== next.f ? `–${esc(fmtShort(next.u))}` : ""} · ${cur ? "şu an sürüyor" : n === 1 ? "yarın" : `${n} gün sonra`}${next.tur === "okul" && covered ? " · tatil modu ayarlı" : ""}</span></span>
+      ${offer ? `<button class="btn primary" id="tvac">Tatil modunu ayarla</button>` : ""}</div></div>`;
+    if (offer) el.querySelector("#tvac").onclick = async (e) => {
+      const lim = ctl.vacation_limit_min ?? 60;
+      if (!confirm(`${next.ad}: ${fmtShort(next.f)}–${fmtShort(next.u)} arasında tatil modu açılsın mı?\nGünlük süre sınırı ${lim} dk olur, cuma denemesi verilmez.`)) return;
+      e.target.disabled = true;
+      try {
+        await rest(`controls?student_id=eq.${sid()}`, { method: "PATCH", prefer: "return=minimal", body: { vacation_from: next.f, vacation_until: next.u, updated_by: S.me.id } });
+        toast("Tatil modu ayarlandı"); renderPTakvim(el, { ...ctl, vacation_from: next.f, vacation_until: next.u });
+      } catch (x) { e.target.disabled = false; toast(x.message, true); }
+    };
+  }
+  // Kural tabanlı: son 7 günün kayıtlarından, sorgulama değil sohbet açan sorular
+  async function renderSohbet(el, att, missed, exams) {
+    const since = ymd(addDays(new Date(), -7));
+    const [rd, hw] = await Promise.all([
+      rest(`reading_log?select=read_on,book_title,pages,finished&student_id=eq.${sid()}&read_on=gte.${since}&order=read_on.desc&limit=5`).catch(() => []),
+      rest(`homework?select=title,done_at&student_id=eq.${sid()}&done_at=gte.${since}&order=done_at.desc&limit=5`).catch(() => [])]);
+    if (!el.isConnected) return;
+    const by = {}; for (const a of att) { const x = (by[a.outcome_code] ||= { n: 0, ok: 0 }); x.n++; if (a.correct) x.ok++; }
+    const L = Object.entries(by).filter(([k, x]) => x.n >= 5 && outcome(k)).map(([k, x]) => ({ t: outcome(k).title, p: Math.round((x.ok / x.n) * 100) }));
+    const good = L.filter((x) => x.p >= 80).sort((a, b) => b.p - a.p)[0], weak = L.filter((x) => x.p < 60).sort((a, b) => a.p - b.p)[0];
+    const o = [];
+    if (good) o.push([`“${good.t}” testinde %${good.p} yaptı.`, "Bu konuyu bana anlatır mısın? En kolay gelen yeri neresiydi?"]);
+    if (weak) o.push([`“${weak.t}” konusunda zorlandı (%${weak.p}).`, "Bu konunun neresi karışık geliyor? Birlikte bir soruya bakalım mı?"]);
+    if (rd[0]) o.push([`“${rd[0].book_title}” kitabını okuyor.`, rd[0].finished ? "Kitabın sonunu sen yazsan nasıl biterdi?" : "Kitapta şu an ne oluyor? En sevdiğin karakter kim?"]);
+    if (exams[0]) o.push([`Yaklaşan yazılı: ${exams[0].title} (${fmtShort(exams[0].exam_date)}).`, "Bu yazılı için kendini nasıl hissediyorsun? Benden ne istersin?"]);
+    if (hw[0]) o.push([`Bu hafta ${hw.length >= 5 ? "en az 5" : hw.length} ödevini bitirdi.`, "Ödevlerini bitirmen güzel. Hangisi en çok vaktini aldı?"]);
+    if (!att.length) o.push(["Bu hafta uygulamada hiç soru çözmemiş.", "Bu aralar okul nasıl gidiyor, yoruluyor musun? Uygulamada sana zor ya da sıkıcı gelen bir şey var mı?"]);
+    else if (missed.length >= 3) o.push([`Bu hafta ${missed.length} görev yarım kaldı.`, "Program sana fazla mı geliyor? Hangi günler daha rahat, birlikte düzenleyelim mi?"]);
+    const genel = [["Her zaman işe yarar:", "Bu hafta seni en çok güldüren şey neydi?"], ["Her zaman işe yarar:", "Bu hafta öğrendiğin en ilginç şey neydi?"], ["Her zaman işe yarar:", "Okulda en rahat hissettiğin ders hangisi, neden?"], ["Her zaman işe yarar:", "Önümüzdeki hafta birlikte ne yapalım?"]];
+    const wk = Math.floor(Date.now() / (7 * 864e5)); o.push(genel[wk % genel.length], genel[(wk + 1) % genel.length]);
+    let i = 0;
+    const draw = () => {
+      const [neden, soru] = o[i % o.length];
+      el.innerHTML = `<div class="card"><div class="row"><b class="grow">${ic("messages-square")} Bu haftanın sohbet önerisi</b><button class="link small" id="shn">Başka öneri</button></div>
+        <div class="muted small" style="margin-top:6px">${esc(neden)}</div><div style="margin-top:4px">“${esc(soru)}”</div></div>`;
+      el.querySelector("#shn").onclick = () => { i++; draw(); };
+    };
+    draw();
+  }
+  const YENI = [
+    { v: 2, t: "23 Aralık", m: ["Özet: haftalık sohbet önerisi ve MEB okul takvimi; tatil modu tek dokunuşla ayarlanır.", "Akıllı plan tatil günlerine görev koymaz; Program'da tatiller yazar.", "Okul › ödevler: oğlunun eklediği ödev fotoğrafı görünür.", "Özet: aylık meydan okumalar. Rapor › Analiz: en verimli saatler."] },
+    { v: 1, t: "17 Aralık", m: ["Dersler › konu › Videolar: konuya video ekleme.", "Özet: İngilizce Dinle & Konuş, oyun süresi, yazdığı çözümler, LGS hedefi.", "Analiz: denemelerde en çok net kaybettiği konular."] },
+  ];
+  const yeniSeen = () => { try { return +localStorage.getItem("cr.parent.yeni") || 0; } catch (_) { return 0; } };
+  const yeniHtml = () => YENI.map((y) => `<h3 style="margin:10px 0 4px">${esc(y.t)}</h3><ul class="small" style="margin:0;padding-left:18px">${y.m.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`).join("");
+  function renderPYeni(el) {
+    if (yeniSeen() >= YENI[0].v) return;
+    el.innerHTML = `<div class="card"><b>${ic("sparkles")} Ne yeni?</b>${yeniHtml()}<button class="btn primary" id="yok" style="margin-top:10px">Tamam</button></div>`;
+    el.querySelector("#yok").onclick = () => { try { localStorage.setItem("cr.parent.yeni", YENI[0].v); } catch (_) {} el.innerHTML = ""; };
+  }
+
   // Faz I-54: en verimli saat analizi (yanıt saatlerine göre doğru oranı ve hız)
   function saatAnalizHtml(rows, kim) {
     const B = Array.from({ length: 9 }, (_, i) => ({ h: 6 + i * 2, n: 0, ok: 0, sec: 0, sn: 0 }));
@@ -1636,10 +1713,11 @@
     const rdWeek = rd.filter((r) => r.read_on >= ws);
     const fsDone = fs.filter((f) => f.completed);
     const subjects = S.data.curricula.filter((c) => c.grade === S.student.grade);
+    const hf = (await rest(`student_state?select=value&student_id=eq.${sid()}&key=eq.odevfoto`).catch(() => []))[0]?.value || {};
     const hwRow = (h) => {
       const late = !h.done_at && h.due_date < t;
       return `<div class="card row ${late ? "warn" : ""}"><button class="icon sm" data-hwt="${h.id}" data-v="${h.done_at ? 0 : 1}" title="Tamamlandı">${h.done_at ? ic("square-check-big") : ic("square")}</button>
-        <div class="grow"><b style="${h.done_at ? "text-decoration:line-through;opacity:.6" : ""}">${esc(h.title)}</b>
+        <div class="grow"><b style="${h.done_at ? "text-decoration:line-through;opacity:.6" : ""}">${esc(h.title)}</b>${hf[h.id]?.p && !hf[h.id].del ? ` <button class="link small" data-hwf="${esc(hf[h.id].p)}">${ic("image")} fotoğraf</button><div></div>` : ""}
           <div class="muted small">${h.subject ? esc(subjName(h.subject)) + " · " : ""}teslim ${esc(fmtShort(h.due_date))}${late ? " · gecikti" : ""}${h.done_at ? " · bitti " + esc(ago(h.done_at)) : ""}${h.created_by === S.me.id ? "" : h.created_by === sid() ? " · kendisi ekledi" : ""}</div>
           ${h.details ? `<div class="small">${esc(h.details)}</div>` : ""}</div>
         <button class="icon sm" data-hwd="${h.id}" title="Sil">${ic("trash-2")}</button></div>`;
@@ -1676,6 +1754,11 @@
         toast("Ödev eklendi"); viewOkul(v);
       } catch (e) { toast(e.message, true); }
     };
+    v.querySelectorAll("[data-hwf]").forEach((b) => (b.onclick = async () => {
+      const box = b.nextElementSibling; if (box.innerHTML) { box.innerHTML = ""; return; }
+      const u = await storageSign(b.dataset.hwf); if (!u) return toast("Fotoğraf açılamadı", true);
+      box.innerHTML = `<img src="${esc(u)}" alt="Ödev fotoğrafı" style="max-width:100%;border-radius:10px;margin:6px 0">`;
+    }));
     v.querySelectorAll("[data-hwt]").forEach((b) => (b.onclick = async () => {
       await rest(`homework?id=eq.${b.dataset.hwt}`, { method: "PATCH", prefer: "return=minimal", body: { done_at: b.dataset.v === "1" ? new Date().toISOString() : null } });
       viewOkul(v);
@@ -1713,8 +1796,7 @@
         <div class="grid2"><label>Başlangıç<input type="date" name="vacation_from" value="${esc(c.vacation_from || "")}"></label>
           <label>Bitiş<input type="date" name="vacation_until" value="${esc(c.vacation_until || "")}"></label></div>
         <label>Tatilde günlük süre sınırı (dk)<input type="number" name="vacation_limit_min" min="0" max="600" step="5" value="${c.vacation_limit_min ?? 60}"></label>
-        <div class="row" style="gap:6px;flex-wrap:wrap"><button type="button" class="btn sm" data-vac="2027-01-23|2027-02-07">Yarıyıl (23 Oca–7 Şub)</button>
-          <button type="button" class="btn sm" data-vac="2027-03-06|2027-03-14">2. ara tatil (6–14 Mar)</button><button type="button" class="btn sm" data-vac="|">Kapat</button></div>
+        <div class="row" style="gap:6px;flex-wrap:wrap">${takvim().filter((x) => x.tur === "okul" && x.u >= today()).slice(0, 3).map((x) => `<button type="button" class="btn sm" data-vac="${x.f}|${x.u}">${esc(x.ad.split(" (")[0])} (${esc(fmtShort(x.f))}–${esc(fmtShort(x.u))})</button>`).join("")}<button type="button" class="btn sm" data-vac="|">Kapat</button></div>
         <p class="muted small">Tatilde günlük süre bu sınırla değişir; otomatik cuma denemesi verilmez.</p>
         <label class="sw"><input type="checkbox" name="weekly_mini" ${c.weekly_mini !== false ? "checked" : ""}> Her cuma otomatik 20 soruluk karma mini deneme görevi</label>
         <p class="muted small">Son değişiklik: ${esc(ago(c.updated_at))}. Telefondaki uygulama açılınca ya da en geç birkaç dakika içinde uygulanır.</p>
@@ -1737,6 +1819,7 @@
       <h2>${ic("shield-check")} Güvenlik</h2>
       <div class="card stack" id="sec"><div class="muted small">Yükleniyor…</div></div>
       <div id="errlog"></div>
+      <details class="card"><summary><b>${ic("sparkles")} Ne yeni?</b></summary>${yeniHtml()}</details>
       <h2>Hesap</h2>
       <div class="card row"><div class="grow">${esc(S.me.display_name)}<div class="muted small">ebeveyn</div></div><button class="btn" id="lo">Çıkış</button></div>
       <p class="muted small center-t">İçerik sürümü ${esc(S.data.version || "?")} · ${Object.keys(S.data.ready).length} konu hazır</p>`;
