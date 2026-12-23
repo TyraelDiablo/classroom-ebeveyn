@@ -1539,7 +1539,7 @@
     draw();
   }
   const YENI = [
-    { v: 5, t: "23 Aralık", m: ["Akıllı plan artık günde en fazla 1 görev veriyor: önce konu anlatımı, o bitince testi. Yazılısı yaklaşan konular öne geçer.", "Türkçe ve İngilizce de akıllı plana girdi.", "Eklemeden önce hangi gün ne geleceğini gösterir."] },
+    { v: 5, t: "23 Aralık", m: ["Akıllı plan artık günde en fazla 1 görev veriyor: önce konu anlatımı, o bitince testi. Yazılısı yaklaşan konular öne geçer.", "Türkçe ve İngilizce de akıllı plana girdi.", "Eklemeden önce hangi gün ne geleceğini gösterir.", "8. sınıfa 10 ders daha eklendi (matematik, fen, inkılap)."] },
     { v: 4, t: "23 Aralık", m: ["Oğlunun Bugün ekranında tek düğmeyle başlayan “Bugünün 10 dakikası” var: okulda o hafta işlenen iki konudan 3 hatırlatma ve 6 soru. Yaptığı günler Özet'te görünür."] },
     { v: 3, t: "23 Aralık", m: ["Dersler › 8. sınıf: konular, oğlunun 2027-2028'de göreceği yeni programa (Maarif Modeli) göre yeniden düzenlendi. İngilizce o yıl da eski programda kalıyor.", "Yeni programda olmayan konular “Ek konular” başlığında duruyor; denemelere girmez.", "8. sınıfa 6 yeni ders eklendi."] },
     { v: 2, t: "23 Aralık", m: ["Özet: haftalık sohbet önerisi ve MEB okul takvimi; tatil modu tek dokunuşla ayarlanır.", "Akıllı plan tatil günlerine görev koymaz; Program'da tatiller yazar.", "Okul › ödevler: oğlunun eklediği ödev fotoğrafı görünür.", "Özet: aylık meydan okumalar. Rapor › Analiz: en verimli saatler."] },
