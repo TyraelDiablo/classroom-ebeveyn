@@ -1822,7 +1822,7 @@
     draw();
   }
   const YENI = [
-    { v: 17, t: "23 Aralık", m: ["Yazılı takvimi: tatile ya da hafta sonuna denk gelen tarihler kaydetmeden önce sorulur.", "Ocak yazılılarının 384 test sorusu ve açık uçlu soruları tek tek denetlendi; anlatımı kusurlu 7 soru düzeltildi."] },
+    { v: 17, t: "23 Aralık", m: ["Yazılı takvimi: tatile ya da hafta sonuna denk gelen tarihler kaydetmeden önce sorulur.", "Ocak yazılılarının 396 test sorusu ve açık uçlu soruları tek tek denetlendi; anlatımı kusurlu 9 soru düzeltildi."] },
     { v: 16, t: "23 Aralık", m: ["Bursluluk sınavı (25 Nisan): Program › Yazılı'da “girecek” dersen oğlunun Deneme sekmesinde 80 soruluk 4 deneme açılır. Netleri Özet'te görünür."] },
     { v: 15, t: "23 Aralık", m: ["Kontrol › Oğlunun telefonu: bildirim ve internetsiz çalışma kendiliğinden denetlenir; sorun olursa Özet'te uyarı çıkar. Buradan deneme bildirimi de gönderebilirsin."] },
     { v: 14, t: "23 Aralık", m: ["Dersler › Öğretmene soru inceletme: konuları seç, bağlantıyı gönder. Öğretmen sorulara bakıp sonucu sana mesajla iletir."] },
