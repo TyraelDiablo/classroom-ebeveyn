@@ -600,8 +600,10 @@
     const D = yaziliDonem(); if (!el || !D) return;
     const kalan = gunFark(D.f, today()), dersler = S.data.curricula.filter((c) => c.grade === S.student.grade);
     const girilen = new Set(exams.filter((e) => e.exam_date <= D.u && !e.meb).map((e) => e.subject)).size;
-    if (kalan > 21 || girilen >= dersler.length) return;
-    el.innerHTML = `<div class="card row"><span class="grow">${ic("calendar-days")} <b>${esc(D.ad)}lar ${kalan > 0 ? `${kalan} gün sonra başlıyor` : "başladı"}</b><br><span class="muted small">${girilen ? `${girilen} / ${dersler.length} dersin tarihi girildi.` : "Tarihleri girersen plan ve hazırlık ona göre kurulur."}</span></span><button class="btn primary" id="ytac">Tarihleri gir</button></div>`;
+    let ert = ""; try { ert = localStorage.getItem("cr_yazili_ert") || ""; } catch (_) {}
+    if (kalan > 21 || girilen >= dersler.length || ert > today()) return;
+    el.innerHTML = `<div class="card row"><span class="grow">${ic("calendar-days")} <b>${esc(D.ad)}lar ${kalan > 0 ? `${kalan} gün sonra başlıyor` : "başladı"}</b><br><span class="muted small">${girilen ? `${girilen} / ${dersler.length} dersin tarihi girildi.` : "Tarihleri girersen plan ve hazırlık ona göre kurulur."}</span></span><span class="stack" style="gap:6px"><button class="btn primary" id="ytac">Tarihleri gir</button><button class="link small" id="ytert">Henüz belli değil</button></span></div>`;
+    el.querySelector("#ytert").onclick = () => { try { localStorage.setItem("cr_yazili_ert", ymd(addDays(parseYmd(today()), 3))); } catch (_) {} el.innerHTML = ""; toast("3 gün sonra yeniden hatırlatırım"); };
     el.querySelector("#ytac").onclick = () => yaziliTakvimi();
   }
   // Türkçe yazılı paketi ve "Bunu biliyorum" ile geçilen konular
@@ -1620,6 +1622,7 @@
     draw();
   }
   const YENI = [
+    { v: 11, t: "23 Aralık", m: ["Matematik ve fene grafikli, şekilli 35 soru; sosyal, din ve İngilizceye 33 zor soru eklendi. Denemelerde ve LGS provasında da çıkarlar.", "Yazılı tarihleri belli değilse hatırlatmayı 3 gün erteleyebilirsin."] },
     { v: 10, t: "23 Aralık", m: ["Ocak yazılısının 17 matematik ve fen konusuna 51 zor soru eklendi: konunun Test sekmesinde ve yazılı sayfasında."] },
     { v: 9, t: "23 Aralık", m: ["LGS provası: oğlunun Deneme sekmesinde gerçek sınavdaki gibi iki oturum var (50 soru 75 dk, 40 soru 80 dk). Sonuç Rapor'da tek deneme olarak görünür.", "Denemelerde artık yalnız okulda işlenen konulardan soru çıkar."] },
     { v: 8, t: "23 Aralık", m: ["Kontrol › Ödül mağazası: hazır ödülleri tek dokunuşla ekle; kaç günde kazanılacağı yanında yazar.", "Hatırlatma bildirimine dokununca oğlunun günlük çalışması hemen açılır.", "Günün paragrafı: her gün 1 paragraf, 2 soru; Türkçe yazılı hazırlığı bitince Bugün ekranında görünür.", "8. sınıf testlerinde doğru cevap artık uzunluğundan belli olmuyor."] },
