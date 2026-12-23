@@ -1620,6 +1620,7 @@
     draw();
   }
   const YENI = [
+    { v: 9, t: "23 Aralık", m: ["LGS provası: oğlunun Deneme sekmesinde gerçek sınavdaki gibi iki oturum var (50 soru 75 dk, 40 soru 80 dk). Sonuç Rapor'da tek deneme olarak görünür.", "Denemelerde artık yalnız okulda işlenen konulardan soru çıkar."] },
     { v: 8, t: "23 Aralık", m: ["Kontrol › Ödül mağazası: hazır ödülleri tek dokunuşla ekle; kaç günde kazanılacağı yanında yazar.", "Hatırlatma bildirimine dokununca oğlunun günlük çalışması hemen açılır.", "Günün paragrafı: her gün 1 paragraf, 2 soru; Türkçe yazılı hazırlığı bitince Bugün ekranında görünür.", "8. sınıf testlerinde doğru cevap artık uzunluğundan belli olmuyor."] },
     { v: 7, t: "23 Aralık", m: ["Program › Yazılı: bütün derslerin yazılı tarihlerini tek ekranda gir. 5 Ocak ülke geneli Türkçe yazılısı hazır geliyor.", "Oğlunun Bugün ekranında 5 Ocak'a kadar 12 kısa Türkçe çalışması var; ilerlemesi Özet'te görünür.", "Ödevleri artık en üstte; yanında konusundan 5 soruluk ısınma var.", "“Bunu biliyorum”: 3 zor soruyu ipucusuz çözerse konu anlatımı görevi tamamlanmış sayılır.", "3 günden eski yapılmamış görevler tek satırda toplanır, silinmez."] },
     { v: 6, t: "23 Aralık", m: ["8. sınıf dersleri tamamlandı: matematik, fen, Türkçe, inkılap, din ve İngilizcenin bütün konuları konu anlatımı, örnek, 12 soruluk test, kart ve yazılı sorularıyla hazır (Dersler › 8. sınıf).", "İngilizce 8. sınıfın her ünitesinde kelimeler ve diyaloglar var."] },
