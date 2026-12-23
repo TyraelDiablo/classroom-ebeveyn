@@ -149,3 +149,8 @@ form label.yts input { width: 150px; flex: none; margin: 0; }
   #kt{position:static;overflow:visible;background:#fff}.ktbar{display:none!important}
   .ktp{max-width:none;margin:0;padding:0}.kts{columns:2}.ktgr{grid-template-columns:repeat(5,1fr)}.kta{border:0;margin:0;padding:0}
 }
+
+.dngun{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-top:10px}
+.dngun i{font-style:normal;font-size:.8rem;height:30px;border-radius:9px;border:1px solid var(--line);color:var(--muted);display:flex;align-items:center;justify-content:center}
+.dngun i.ok{background:var(--ok);border-color:var(--ok);color:#fff}.dngun i.bos{background:var(--line)}.dngun i.bugun{outline:2px solid var(--accent);outline-offset:1px}
+.dnt{width:100%;border-collapse:collapse;margin-top:10px;font-size:.88rem}.dnt th{font-weight:500;color:var(--muted);text-align:left}.dnt td,.dnt th{padding:5px 4px;border-bottom:1px solid var(--line)}

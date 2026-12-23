@@ -328,14 +328,14 @@
         <div class="muted small">${act ? esc(ago(act.at)) + " · " : ""}${esc(pr?.device_name || "")}</div></div></div>` : ""}
       ${rreq.length ? `<div class="card warn"><b>${ic("gift")} Ödül talebi (${rreq.length})</b>${rreq.map((r) => `<div class="row small" style="margin-top:8px"><span class="grow"><b>${esc(r.title)}</b> · ${r.cost} puan<br><span class="muted">${esc(ago(r.created_at))}</span></span>
         <button class="btn sm" data-rr="${r.id}" data-st="reddedildi">Reddet</button><button class="btn sm primary" data-rr="${r.id}" data-st="onaylandi">Onayla</button></div>`).join("")}</div>` : ""}
-      <div id="phelp"></div><div id="pyazili"></div><div id="ppaket"></div><div id="ptakvim"></div><div id="pgunluk"></div><div id="psohbet"></div><div id="pfq"></div><div id="pgoal"></div><div id="psol"></div>
+      <div id="phelp"></div><div id="pdeneme"></div><div id="pyazili"></div><div id="ppaket"></div><div id="ptakvim"></div><div id="pgunluk"></div><div id="psohbet"></div><div id="pfq"></div><div id="pgoal"></div><div id="psol"></div>
       ${pts ? `<div class="card row"><div class="lvlb">${pts.level}</div><div class="grow"><b>Seviye ${pts.level} · ${esc(LEVELS[Math.min(LEVELS.length - 1, pts.level - 1)])}</b>
         <div class="muted small">Toplam ${pts.earned} puan · harcanabilir ${pts.balance}</div></div><button class="link small" id="gorw">Ödülleri düzenle</button></div>` : ""}
       ${onVac ? `<div class="card okbox">${ic("palmtree")} Tatil modu açık: ${esc(fmtShort(ctl.vacation_from))}–${esc(fmtShort(ctl.vacation_until || ctl.vacation_from))}, günde en fazla ${ctl.vacation_limit_min} dk.</div>` : ""}
       <div class="card"><b>${ic("message-circle-heart")} ${esc(S.student.display_name)}'a not bırak</b>
         <form id="nf" class="row" style="margin-top:8px;gap:8px"><input name="body" maxlength="300" required placeholder="ör. Bugün çok güzel çalıştın, aferin!" class="grow">
           <button class="btn primary">Gönder</button></form>
-        ${notes.length ? `<div class="stack" style="margin-top:8px">${notes.map((n) => `<div class="row small"><span class="grow">${esc(n.body.split("\n#KT:")[0])}<br><span class="muted">${esc(ago(n.created_at))}${n.author_id !== S.me.id ? " · diğer ebeveyn" : ""}</span></span>
+        ${notes.length ? `<div class="stack" style="margin-top:8px">${notes.map((n) => `<div class="row small"><span class="grow">${esc(n.body.split(/\n#(?:KT|DN):/)[0])}<br><span class="muted">${esc(ago(n.created_at))}${n.author_id !== S.me.id ? " · diğer ebeveyn" : ""}</span></span>
           <span class="pill ${n.seen_at ? "ok" : ""}">${n.seen_at ? ic("check-check") + " Gördü" : "Görmedi"}</span><button class="icon sm" data-ndel="${n.id}" title="Sil">${ic("trash-2")}</button></div>`).join("")}</div>` : ""}
         <p class="muted small" style="margin:6px 0 0">Not, öğrencinin Bugün ekranında ve telefonunda bildirim olarak görünür.</p></div>
       ${!lastBk || Date.now() - Date.parse(lastBk) > 30 * 864e5 ? `<div class="card warn row"><span class="grow">${ic("hard-drive-download")} ${lastBk ? "Son yedek 30 günden eski." : "Henüz yedek alınmadı."} Aylık yedek önerilir.</span><button class="btn" id="bk">Yedek indir</button></div>` : ""}
@@ -362,7 +362,7 @@
       }).join("") : `<div class="card muted">Son 7 günde test çözülmemiş.</div>`}</div>
       <h2>Bildirimler</h2>
       <div class="card row"><div class="grow small">${notifState()}</div>${"Notification" in window && Notification.permission === "default" ? `<button class="btn" id="nperm">Aç</button>` : ""}</div>`;
-    renderPYeni(v.querySelector("#pyeni")); renderPYazili(v.querySelector("#pyazili"), exams); renderPPaket(v.querySelector("#ppaket")); renderPTakvim(v.querySelector("#ptakvim"), ctl); renderSohbet(v.querySelector("#psohbet"), att, missed, exams); renderPGunluk(v.querySelector("#pgunluk"));
+    renderPYeni(v.querySelector("#pyeni")); renderPDeneme(v.querySelector("#pdeneme")); renderPYazili(v.querySelector("#pyazili"), exams); renderPPaket(v.querySelector("#ppaket")); renderPTakvim(v.querySelector("#ptakvim"), ctl); renderSohbet(v.querySelector("#psohbet"), att, missed, exams); renderPGunluk(v.querySelector("#pgunluk"));
     renderPHelp(v.querySelector("#phelp")); renderPFq(v.querySelector("#pfq"), ws); renderPGoal(v.querySelector("#pgoal"), ws, week); renderPSol(v.querySelector("#psol"));
     v.querySelector("#nf").onsubmit = async (ev) => {
       ev.preventDefault();
@@ -605,6 +605,69 @@
     el.innerHTML = `<div class="card row"><span class="grow">${ic("calendar-days")} <b>${esc(D.ad)}lar ${kalan > 0 ? `${kalan} gün sonra başlıyor` : "başladı"}</b><br><span class="muted small">${girilen ? `${girilen} / ${dersler.length} dersin tarihi girildi.` : "Tarihleri girersen plan ve hazırlık ona göre kurulur."}</span></span><span class="stack" style="gap:6px"><button class="btn primary" id="ytac">Tarihleri gir</button><button class="link small" id="ytert">Henüz belli değil</button></span></div>`;
     el.querySelector("#ytert").onclick = () => { try { localStorage.setItem("cr_yazili_ert", ymd(addDays(parseYmd(today()), 3))); } catch (_) {} el.innerHTML = ""; toast("3 gün sonra yeniden hatırlatırım"); };
     el.querySelector("#ytac").onclick = () => yaziliTakvimi();
+  }
+  // İki haftalık deneme: "#DN:<başlangıç>" ekli notla başlar. Gün sayılır: 10 dk çalışma ya da Bugünün 10 dakikası ya da yazılı çalışması (öğrencideki kuralın aynısı)
+  const DN_GUN = 14, DN_HEDEF = 10;
+  async function renderPDeneme(el) {
+    const n = (await rest(`parent_notes?select=id,body,created_at,seen_at&student_id=eq.${sid()}&body=like.*%23DN:*&order=created_at.desc&limit=1`).catch(() => null))?.find?.((x) => /\n#DN:/.test(x.body));
+    if (!el?.isConnected) return;
+    const ad = esc(S.student.display_name), bas = n?.body.match(/\n#DN:(\d{4}-\d{2}-\d{2})$/)?.[1], t = today(), no = bas ? 1 - gunFark(bas, t) : 0;
+    if (!bas || no > DN_GUN + 45) {
+      let ert = ""; try { ert = localStorage.getItem("cr_deneme_ert") || ""; } catch (_) {}
+      if (ert > t) return;
+      const aksam = new Date().getHours() >= 18;
+      el.innerHTML = `<div class="card"><b>${ic("flag")} İki haftalık deneme</b>
+        <p class="small" style="margin:6px 0">Hedef: günde 10 dakika, 14 günde ${DN_HEDEF} gün. Sonunda önceki iki haftayla karşılaştırırız.</p>
+        <details class="small"><summary>Konuşurken ne diyebilirim?</summary><div style="margin:8px 0">“İki hafta bir şey deneyelim: günde sadece 10 dakika. Dört gün boş geçebilir, sorun değil. Hangi saat sana uygun? Bitince neyin işe yarayıp neyin sıkıcı olduğunu bana sen söyle.”</div></details>
+        <label class="small" style="display:block;margin-top:10px">Ödül (isteğe bağlı)<input id="dnod" maxlength="60" placeholder="ör. Film gecesi"></label>
+        <label class="small" style="display:block;margin-top:10px">Başlangıç<select id="dnb"><option value="0" ${aksam ? "" : "selected"}>Bugün</option><option value="1" ${aksam ? "selected" : ""}>Yarın</option></select></label>
+        <div class="row" style="margin-top:12px;gap:8px"><button class="btn" id="dnert">Sonra</button><button class="btn primary grow" id="dnbas">Başlat</button></div>
+        <p class="muted small" style="margin:8px 0 0">Önce konuşun, sonra başlatın. Başlatınca telefonuna bildirim gider.</p></div>`;
+      el.querySelector("#dnert").onclick = () => { try { localStorage.setItem("cr_deneme_ert", ymd(addDays(parseYmd(t), 3))); } catch (_) {} el.innerHTML = ""; toast("3 gün sonra yeniden hatırlatırım"); };
+      el.querySelector("#dnbas").onclick = async (ev) => {
+        const od = el.querySelector("#dnod").value.replace(/\s+/g, " ").trim(), b0 = ymd(addDays(parseYmd(t), +el.querySelector("#dnb").value)), b = ev.currentTarget; b.disabled = true;
+        const body = `İki haftalık deneme başlıyor. Günde 10 dakika yeter; 14 günün ${DN_HEDEF} gününde yaparsan deneme tamam. Nasıl gittiğini Bugün ekranında gün gün görebilirsin.${od ? `\nÖdül: ${od}` : ""}\n#DN:${b0}`;
+        try { await rest("parent_notes", { method: "POST", prefer: "return=minimal", body: { student_id: sid(), author_id: S.me.id, body } }); toast("Deneme başladı"); renderPDeneme(el); }
+        catch (e) { b.disabled = false; toast(e.message, true); }
+      };
+      return;
+    }
+    const once = ymd(addDays(parseYmd(bas), -DN_GUN)), son = ymd(addDays(parseYmd(bas), DN_GUN - 1)), dun1 = parseYmd(once).toISOString();
+    let ses, att, st, hw;
+    try {
+      [ses, att, st, hw] = await Promise.all([
+        rest(`study_sessions?select=started_at,ended_at&student_id=eq.${sid()}&started_at=gte.${dun1}&limit=5000`), attemptsSince(dun1),
+        rest(`student_state?select=key,value&student_id=eq.${sid()}&key=in.(gunluk,acik,paragraf)`), rest(`homework?select=done_at&student_id=eq.${sid()}&done_at=gte.${dun1}&limit=500`)]);
+    } catch (_) { el.innerHTML = `<div class="card small">${ic("flag")} İki haftalık denemenin verisi alınamadı. İnternet gelince yeniden açılır.</div>`; return; }
+    if (!el.isConnected) return;
+    const V = Object.fromEntries(st.map((x) => [x.key, x.value || {}])), gl = V.gunluk || {}, A = V.acik || {}, g = {}, al = (d) => (g[d] ||= { sn: 0, n: 0, ok: 0 });
+    for (const s of ses) al(ymd(new Date(s.started_at))).sn += (new Date(s.ended_at) - new Date(s.started_at)) / 1000;
+    for (const a of att) { const x = al(ymd(new Date(a.answered_at))); x.n++; if (a.correct) x.ok++; }
+    const pg = new Set((S.data.paketler || []).filter((p) => p.sinif === S.student.grade).flatMap((p) => p.gunler).filter((x) => x.q.every(([id]) => A[id] && !A[id].del)).map((x) => ymd(new Date(Math.max(...x.q.map(([id]) => A[id].at))))));
+    const tamam = (d) => (g[d]?.sn || 0) >= 600 || !!(gl[d]?.n && !gl[d].del) || pg.has(d);
+    const gunler = (b0) => Array.from({ length: DN_GUN }, (_, i) => ymd(addDays(parseYmd(b0), i))), D = gunler(bas), say = D.filter((d) => d <= t && tamam(d)).length;
+    const top = (L) => L.reduce((a, d) => ({ sn: a.sn + (g[d]?.sn || 0), n: a.n + (g[d]?.n || 0), ok: a.ok + (g[d]?.ok || 0), gun: a.gun + (tamam(d) ? 1 : 0) }), { sn: 0, n: 0, ok: 0, gun: 0 });
+    const izgara = `<div class="dngun">${D.map((d) => `<i class="${d <= t && tamam(d) ? "ok" : d < t ? "bos" : ""} ${d === t ? "bugun" : ""}" title="${esc(fmtShort(d))}${g[d] ? ` · ${mins(g[d].sn)} dk, ${g[d].n} soru` : ""}">${d <= t && tamam(d) ? ic("check") : +d.slice(8)}</i>`).join("")}</div>`;
+    const bit = `<button class="link small" id="dnbit">${no > DN_GUN ? "Kartı kaldır" : "Denemeyi bitir"}</button>`, od = n.body.match(/\nÖdül: (.+)/)?.[1];
+    if (no < 1) el.innerHTML = `<div class="card"><b>${ic("flag")} İki haftalık deneme</b><p class="small" style="margin:6px 0">${esc(fmtShort(bas))} günü başlıyor.${od ? ` Ödül: ${esc(od)}.` : ""}</p>${bit}</div>`;
+    else if (no <= DN_GUN) {
+      const x = top(D.filter((d) => d <= t)), kalan = DN_GUN - no + (tamam(t) ? 0 : 1), gerek = DN_HEDEF - say;
+      el.innerHTML = `<div class="card"><div class="row"><b class="grow">${ic("flag")} İki haftalık deneme</b><span class="muted small">${no}. gün</span></div>
+        <div class="small" style="margin-top:4px"><b>${say} / ${DN_HEDEF} gün</b> · ${mins(x.sn)} dk · ${x.n} soru. ${tamam(t) ? "Bugün tamam." : g[t]?.sn >= 60 ? `Bugün ${mins(g[t].sn)} dk.` : "Bugün henüz başlamadı."}</div>${izgara}
+        <div class="muted small" style="margin:8px 0 6px">${gerek <= 0 ? "Hedef tuttu." : gerek > kalan ? `Kalan ${kalan} günle ${DN_HEDEF} güne ulaşılamıyor; yine de sürdürmek işe yarar.` : `Hedef için ${kalan} günün ${gerek} tanesi yeter.`}${od ? ` Ödül: ${esc(od)}.` : ""}</div>${bit}</div>`;
+    } else {
+      const a = top(gunler(once)), b = top(D), yz = (x) => (x.n ? `%${Math.round((x.ok / x.n) * 100)}` : "–"), od2 = (L) => new Set(hw.map((x) => ymd(new Date(x.done_at))).filter((d) => L.includes(d))).size;
+      const G = ["Pazar", "Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi"], bosG = G.filter((_, i) => D.filter((d) => parseYmd(d).getDay() === i).every((d) => !tamam(d)));
+      const yorum = say >= DN_HEDEF ? "Hedef tuttu. Aynı düzeni sürdürmek yeter, süreyi artırmak için acele etme." : say >= 5 ? "Yarı yolda kaldı ama bir düzen oluşmuş. Boş geçen günleri birlikte konuşun, saati değiştirmeyi deneyin." : "Deneme tutmadı. Yeni bir hedef koymadan önce nedenini ondan dinle: saat mi uymadı, sıkıcı mı geldi, okul mu yordu?";
+      const sat = (l, x, y) => `<tr><td>${l}</td><td>${x}</td><td><b>${y}</b></td></tr>`;
+      el.innerHTML = `<div class="card"><b>${ic("flag")} İki haftalık denemenin sonucu</b><div class="muted small">${esc(fmtShort(bas))}–${esc(fmtShort(son))}</div>${izgara}
+        <table class="dnt"><tr><th></th><th>Önceki 2 hafta</th><th>Deneme</th></tr>${sat("Çalışılan gün", a.gun, b.gun)}${sat("Süre", mins(a.sn) + " dk", mins(b.sn) + " dk")}${sat("Soru", a.n, b.n)}${sat("Doğru", yz(a), yz(b))}${sat("Ödev bitirdiği gün", od2(gunler(once)), od2(D))}</table>
+        <div class="small" style="margin:8px 0">${yorum}${bosG.length && say < DN_HEDEF ? ` Hiç çalışılmayan günler: ${bosG.join(", ")}.` : ""}${od && say >= DN_HEDEF ? ` Sözünüz: ${esc(od)}.` : ""}</div>${bit}</div>`;
+    }
+    el.querySelector("#dnbit").onclick = async () => {
+      if (!confirm(no > DN_GUN ? "Sonuç kartı kaldırılsın mı? Çalışma kayıtları silinmez." : "Deneme bitirilsin mi? Oğlunun ekranındaki kart da kalkar, çalışma kayıtları silinmez.")) return;
+      try { await rest(`parent_notes?id=eq.${n.id}`, { method: "DELETE", prefer: "return=minimal" }); renderPDeneme(el); } catch (e) { toast(e.message, true); }
+    };
   }
   // Türkçe yazılı paketi ve "Bunu biliyorum" ile geçilen konular
   async function renderPPaket(el) {
@@ -1696,6 +1759,7 @@
     draw();
   }
   const YENI = [
+    { v: 13, t: "23 Aralık", m: ["Özet › İki haftalık deneme: günde 10 dakika, 14 günde 10 gün. Sen başlatırsın, sonunda önceki iki haftayla karşılaştırma çıkar.", "8. sınıf matematik ve fene 34 görselli soru eklendi.", "“Yedek indir” artık okul notlarını da kaydeder; bağlantı koparsa yarım dosya yerine uyarı verir."] },
     { v: 12, t: "23 Aralık", m: ["Dersler › Kâğıt test hazırla: soruları yazdır, kâğıtta çözsün, şıklarını telefonundan girsin. Cevap anahtarı ayrı sayfada çıkar.", "2. dönem matematik ve fen konularına 49 görselli ve zor soru eklendi."] },
     { v: 11, t: "23 Aralık", m: ["Matematik ve fene grafikli, şekilli 35 soru; sosyal, din ve İngilizceye 33 zor soru eklendi. Denemelerde ve LGS provasında da çıkarlar.", "Yazılı tarihleri belli değilse hatırlatmayı 3 gün erteleyebilirsin."] },
     { v: 10, t: "23 Aralık", m: ["Ocak yazılısının 17 matematik ve fen konusuna 51 zor soru eklendi: konunun Test sekmesinde ve yazılı sayfasında."] },
