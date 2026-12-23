@@ -1,5 +1,5 @@
 // ClasssRoom ebeveyn – service worker: kabuk önbelleği + bildirim tıklaması
-const CACHE = "cr-parent-v54";
+const CACHE = "cr-parent-v55";
 const SHELL = ["./", "index.html", "app.css", "app.js", "icons.js", "config.js", "data.json", "manifest.webmanifest", "icon-192.png", "icon-512.png"];
 
 self.addEventListener("install", (e) => {

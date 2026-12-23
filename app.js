@@ -74,7 +74,7 @@
     if (!r.ok) throw new Error(j?.message || `Sunucu hatası ${r.status}`);
     return j;
   }
-  function logout() { localStorage.removeItem(LS); S.session = null; S.me = null; render(); }
+  function logout() { localStorage.removeItem(LS); acikSil(); S.session = null; S.me = null; render(); }
 
   // ------------------------------------------------------------ başlangıç
   async function boot() {
@@ -95,6 +95,8 @@
       }
     }
     maybeLock();
+    // Aşağı çekip yenileyince bulunulan sekmede kalınır
+    if (performance.getEntriesByType?.("navigation")[0]?.type === "reload" && ["program", "dersler", "okul", "rapor", "ayar"].includes(history.state?.tab)) S.tab = history.state.tab;
     const hp = new URLSearchParams(location.hash.slice(1)), th = hp.get("test");
     if (hp.get("tab") && S.me) S.tab = hp.get("tab");
     if (th && S.me) S.tv = th;
@@ -112,10 +114,11 @@
       e.stopPropagation(); e.preventDefault(); openTest(b.dataset.tv);
     }, true);
     setInterval(checkEvents, 60_000);
+    addEventListener("pagehide", () => { if (!document.hidden) acikYaz(); });
     document.addEventListener("visibilitychange", () => {
-      if (document.hidden) { S.hiddenAt = Date.now(); return; }
+      if (document.hidden) { S.hiddenAt = Date.now(); acikYaz(); return; }
       const lc = lockCfg();
-      if (lc?.hash && S.me && !S.locked && Date.now() - (S.hiddenAt || 0) >= (lc.after ?? 1) * 60000) { S.locked = true; return render(); }
+      if (lc?.hash && S.me && !S.locked && Date.now() - (S.hiddenAt || 0) >= (lc.after ?? 1) * 60000) { S.locked = true; acikSil(); return render(); }
       if (S.locked) return;
       checkEvents(); if (S.tab === "ozet" && !S.tv) render();
     });
@@ -162,11 +165,12 @@
     const tab = (id, ico, label) => `<button class="tabbtn ${S.tab === id ? "on" : ""}" data-tab="${id}"><span>${ico}</span>${label}</button>`;
     $app.innerHTML = `
       <header class="top"><div><b>Classs<span class="accent">Room</span></b><div class="muted small">${esc(S.student.display_name)} · ${S.student.grade}. sınıf</div></div>
-        <button class="icon" id="rf" title="Yenile">${ic("refresh-cw")}</button></header>
+        <span class="row" style="gap:8px"><button class="icon" id="tm"></button><button class="icon" id="rf" title="Yenile">${ic("refresh-cw")}</button></span></header>
       <main id="view" class="view"><div class="muted center">Yükleniyor…</div></main>
       <nav class="tabbar">${tab("ozet", ic("house"), "Özet")}${tab("program", ic("calendar"), "Program")}${tab("dersler", ic("book-open"), "Dersler")}${tab("okul", ic("backpack"), "Okul")}${tab("rapor", ic("chart-column"), "Rapor")}${tab("ayar", ic("settings"), "Kontrol")}</nav>`;
     $app.querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => { if (S.tab === b.dataset.tab && !S.tv) return; S.tab = b.dataset.tab; S.dCode = null; S.tv = null; navPush(); render(); }));
     document.getElementById("rf").onclick = () => render();
+    document.getElementById("tm").onclick = () => temaYaz(document.documentElement.dataset.theme === "koyu" ? "acik" : "koyu"); temaUygula();
     const v = document.getElementById("view");
     try {
       if (S.tv) await viewTest(v); else
@@ -1137,7 +1141,7 @@
       <p class="center-t"><button class="link small" id="forgot">PIN'i unuttum (çıkış yap)</button></p></div></div>`;
     const dots = [...$app.querySelectorAll(".pindots i")], er = $app.querySelector("#er");
     const paint = () => dots.forEach((d, i) => d.classList.toggle("on", i < pin.length));
-    const unlock = () => { S.locked = false; localStorage.removeItem("cr.parent.lockfail"); render(); };
+    const unlock = () => { S.locked = false; acikYaz(); localStorage.removeItem("cr.parent.lockfail"); render(); };
     const tryBio = async () => { if (await bioVerify()) unlock(); };
     $app.querySelectorAll("[data-k]").forEach((b) => (b.onclick = async () => {
       const k = b.dataset.k;
@@ -1159,7 +1163,28 @@
     };
     if (c.cred) setTimeout(tryBio, 300);
   }
-  function maybeLock() { if (S.session && S.me && lockCfg()?.hash) S.locked = true; }
+  // Kilit yalnız uygulama açılırken sorulur; sayfa yenilenince sorulmaz. Damga bu sekmenin belleğindedir, uygulama kapanınca silinir.
+  const ACIK = "cr.parent.acik";
+  function acikYaz() { try { if (S.me && !S.locked) sessionStorage.setItem(ACIK, String(Date.now())); } catch (_) {} }
+  function acikSil() { try { sessionStorage.removeItem(ACIK); } catch (_) {} }
+  function maybeLock() {
+    const c = lockCfg(); if (!S.session || !S.me || !c?.hash) return;
+    let g = -1; try { g = Date.now() - +(sessionStorage.getItem(ACIK) || NaN); } catch (_) {}
+    S.locked = !(g >= 0 && g < Math.max(30_000, (c.after ?? 1) * 60_000));
+    if (S.locked) acikSil();
+  }
+  // ------------------------------------------------------------ GÖRÜNÜM: açık · koyu · telefona uy
+  const TEMA = "cr.parent.tema", koyuMu = matchMedia("(prefers-color-scheme: dark)");
+  const temaOku = () => { try { return localStorage.getItem(TEMA) || "oto"; } catch (_) { return "oto"; } };
+  function temaUygula() {
+    const t = temaOku(), k = t === "koyu" || (t === "oto" && koyuMu.matches);
+    if (k) document.documentElement.dataset.theme = "koyu"; else delete document.documentElement.dataset.theme;
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", k ? "#15171c" : "#2563eb");
+    const b = document.getElementById("tm"); if (b) { b.innerHTML = ic(k ? "sun" : "moon"); b.title = b.ariaLabel = k ? "Açık tema" : "Koyu tema"; }
+    document.querySelectorAll("[data-tema]").forEach((x) => { x.classList.toggle("on", x.dataset.tema === t); x.setAttribute("aria-pressed", x.dataset.tema === t); });
+  }
+  function temaYaz(t) { try { localStorage.setItem(TEMA, t); } catch (_) {} temaUygula(); }
+  koyuMu.addEventListener?.("change", temaUygula);
 
   // ------------------------------------------------------------ CİHAZ KİMLİĞİ
   function deviceLabel() {
@@ -1822,6 +1847,7 @@
     draw();
   }
   const YENI = [
+    { v: 18, t: "23 Aralık", m: ["Koyu tema: sağ üstteki ay düğmesi. Kontrol › Görünüm'den telefonun temasına da uydurabilirsin.", "Aşağı çekip yenileyince artık PIN ya da parmak izi sorulmaz ve bulunduğun sekmede kalırsın."] },
     { v: 17, t: "23 Aralık", m: ["Yazılı takvimi: tatile ya da hafta sonuna denk gelen tarihler kaydetmeden önce sorulur.", "Ocak yazılılarının 396 test sorusu ve açık uçlu soruları tek tek denetlendi; anlatımı kusurlu 9 soru düzeltildi."] },
     { v: 16, t: "23 Aralık", m: ["Bursluluk sınavı (25 Nisan): Program › Yazılı'da “girecek” dersen oğlunun Deneme sekmesinde 80 soruluk 4 deneme açılır. Netleri Özet'te görünür."] },
     { v: 15, t: "23 Aralık", m: ["Kontrol › Oğlunun telefonu: bildirim ve internetsiz çalışma kendiliğinden denetlenir; sorun olursa Özet'te uyarı çıkar. Buradan deneme bildirimi de gönderebilirsin."] },
@@ -2124,6 +2150,8 @@
       </form>
       <h2>${ic("smartphone")} Oğlunun telefonu</h2>
       <div class="card" id="tel"><div class="muted small">Yükleniyor…</div></div>
+      <h2>${ic("moon")} Görünüm</h2>
+      <div class="card"><div class="seg" style="margin:0">${[["oto", "Telefona uy"], ["acik", "Açık"], ["koyu", "Koyu"]].map(([k, t]) => `<button type="button" data-tema="${k}">${t}</button>`).join("")}</div><p class="muted small" style="margin:8px 0 0">Yalnız bu telefon için.</p></div>
       <h2>${ic("bell")} Bana gelen bildirimler</h2>
       <form class="card stack" id="npf">
         <label class="sw"><input type="checkbox" name="task"> Görev tamamlanınca</label>
@@ -2168,6 +2196,7 @@
       };
     }
     renderTelefon(v.querySelector("#tel"));
+    v.querySelectorAll("[data-tema]").forEach((b) => (b.onclick = () => temaYaz(b.dataset.tema))); temaUygula();
     v.querySelector("#cf").onsubmit = async (ev) => {
       ev.preventDefault();
       const f = ev.target;
