@@ -104,3 +104,10 @@ i.mc.hi{background:var(--ok)}i.mc.mid{background:#f59e0b}i.mc.lo{background:var(
 .mtab{width:100%;border-collapse:collapse;font-size:.92rem}.mtab th,.mtab td{padding:6px 4px;border-bottom:1px solid var(--line);text-align:right}.mtab th:first-child,.mtab td:first-child{text-align:left}.mtab th{color:var(--muted);font-weight:600;font-size:.8rem}
 .hthumb{max-width:100%;max-height:260px;border-radius:10px;margin:6px 0;display:block;cursor:zoom-in}.hq textarea{width:100%;box-sizing:border-box;margin-top:6px;padding:8px;border-radius:10px;border:1px solid var(--line);font:inherit;background:var(--panel);color:inherit}.fqboard{margin:6px 0;padding-left:1.4em}.fqboard li{display:flex;gap:10px;align-items:center;padding:2px 0}.fqboard li.me{font-weight:700}.fqopt{display:flex;gap:6px;align-items:baseline;padding:4px 0}.fqres .ok{color:var(--ok)}.fqres .bad{color:var(--bad)}
 .errpre{white-space:pre-wrap;font-size:.72rem;max-height:160px;overflow:auto;background:var(--bg);padding:6px;border-radius:8px}
+
+/* En verimli saatler */
+.saat { display: grid; grid-template-columns: 52px 1fr 44px 96px; gap: 8px; align-items: center; padding: 3px 0; font-size: .9em; }
+.saat .sb { height: 10px; background: var(--line, #e5e7eb); border-radius: 6px; overflow: hidden; }
+.saat .sb span { display: block; height: 100%; background: var(--accent, #2563eb); border-radius: 6px; }
+.saat.best { font-weight: 700; } .saat.best .sb span { background: var(--ok, #16a34a); }
+.saat .sp { text-align: right; } .saat .sn { white-space: nowrap; }
