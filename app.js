@@ -485,56 +485,45 @@
     return out;
   }
 
-  // Okulun o haftaki konularından görev üretir: hazır içerik → konu + örnek + test; diğerleri atlanır
+  // Akıllı plan: her okul gününe en fazla 1 görev. Konu sırayla ilerler: önce konu anlatımı, o bitince test.
+  // Öncelik: 1) yaklaşan yazılının konuları 2) konusu bitmiş ama testi çözülmemiş konular 3) en zayıf konu 4) son iki haftada en az görev verilen dersler
   async function autoPlan(ws, existing) {
-    const school = schoolWeek(ws);
-    const drafts = [], skipped = [];
-    for (const s of school) {
-      for (const code of s.codes) {
-        const r = S.data.ready[code];
-        if (!r) { skipped.push(code); continue; }
-        if (existing.some((t) => t.outcome_code === code)) continue;
-        drafts.push([{ kind: "konu", subject: s.subject, outcome_code: code, duration_min: r.sure_dk },
-                     { kind: "ornek", subject: s.subject, outcome_code: code, duration_min: 15 },
-                     { kind: "test", subject: s.subject, outcome_code: code, duration_min: 20, question_count: Math.min(10, r.soru) }]);
-      }
-    }
-    // Akıllı ek: zayıf konular (hâkimiyet < %60) için cumartesi tekrar + test; yaklaşan yazılı varsa o konulara öncelik
-    const st = await outcomeStats(), mm = masteryMap(st.all);
-    const exams = await rest(`school_exams?select=exam_date,outcome_codes&student_id=eq.${sid()}&exam_date=gte.${ws}&exam_date=lte.${ymd(addDays(parseYmd(ws), 13))}`).catch(() => []);
-    const examCodes = new Set(exams.flatMap((e) => e.outcome_codes || []));
-    const weakCodes = Object.entries(mm).filter(([k, m]) => m < 60 && S.data.ready[k] && (st.by[k]?.n || 0) >= 4)
-      .sort((a, b) => (examCodes.has(b[0]) - examCodes.has(a[0])) || a[1] - b[1]).map(([k]) => k)
-      .filter((k) => !existing.some((t) => t.outcome_code === k && t.kind === "tekrar") && !drafts.some((d) => d[0].outcome_code === k)).slice(0, 3);
-    const extra = weakCodes.map((k) => ({ kind: "tekrar", subject: outcome(k)?.subject || S.data.ready[k]?.subject, outcome_code: k, duration_min: 20, d: 5, note: `Zayıf konu tekrarı (hâkimiyet %${mm[k]})` }))
-      .concat(weakCodes.map((k) => ({ kind: "test", subject: outcome(k)?.subject, outcome_code: k, duration_min: 15, question_count: 8, d: 5, note: "Tekrar sonrası kontrol" })));
-    if (!drafts.length && !extra.length && !S.data.plans.some((p) => p.grade === S.student.grade && p.weeks.some((w) => w.end >= ws))) return toast("MEB bu sınıfın bu yılki haftalık planını henüz yayımlamadı ya da eklenmedi. Görevleri elle ekleyebilirsin.", true);
-    if (!drafts.length && !extra.length) return toast(skipped.length ? `Bu haftanın konularının içeriği henüz yok (${skipped.join(", ")}).` : "Eklenecek yeni görev yok.", true);
-    // Hafta içine dağıt: her konu kendi içinde sıralı (konu→örnek aynı gün, test ertesi gün)
-    const acik = [0, 1, 2, 3, 4].filter((i) => !tatilGunu(ymd(addDays(parseYmd(ws), i))));
-    if (!acik.length) return toast("Bu hafta okul tatil; otomatik plan eklenmedi. İstersen elle görev ekleyebilirsin.", true);
-    if (tatilGunu(ymd(addDays(parseYmd(ws), 5)))) extra.forEach((x) => (x.d = acik[acik.length - 1]));
-    const load = [0, 0, 0, 0, 0];
-    existing.forEach((t) => { const i = (parseYmd(t.due_date) - parseYmd(ws)) / 864e5; if (i < 5) load[i] += t.duration_min; });
-    const rows = [];
-    for (const [k, o, te] of drafts) {
-      // konu + örnek aynı gün, test sonraki okul günü (tek gün açıksa aynı gün)
-      const pairs = acik.length > 1 ? acik.slice(0, -1).map((a, n) => [a, acik[n + 1]]) : [[acik[0], acik[0]]];
-      const [a, b] = pairs.reduce((m, x) => (load[x[0]] + load[x[1]] < load[m[0]] + load[m[1]] ? x : m));
-      load[a] += k.duration_min + o.duration_min; load[b] += te.duration_min;
-      rows.push({ ...k, d: a }, { ...o, d: a }, { ...te, d: b });
-    }
-    rows.push(...extra);
-    const msg = `${drafts.length} yeni konu için ${rows.length - extra.length} görev${extra.length ? ` + zayıf ${weakCodes.length} konu için cumartesi ${extra.length} tekrar/test görevi` : ""} eklenecek${skipped.length ? ` (içeriği olmayan ${skipped.length} konu atlandı)` : ""}. Devam?`;
-    if (!confirm(msg)) return;
+    if (!S.data.plans.some((p) => p.grade === S.student.grade && p.weeks.some((w) => w.end >= ws))) return toast("MEB bu sınıfın bu yılki haftalık planını henüz yayımlamadı ya da eklenmedi. Görevleri elle ekleyebilirsin.", true);
+    const gun = (i) => ymd(addDays(parseYmd(ws), i));
+    const okul = [0, 1, 2, 3, 4].filter((i) => !tatilGunu(gun(i)));
+    if (!okul.length) return toast("Bu hafta okul tatil; otomatik plan eklenmedi. İstersen elle görev ekleyebilirsin.", true);
+    const [st, gecmis, exams, ctl] = await Promise.all([outcomeStats(), tasksBetween(ymd(addDays(parseYmd(ws), -60)), ymd(addDays(parseYmd(ws), -1))),
+      rest(`school_exams?select=exam_date,outcome_codes&student_id=eq.${sid()}&exam_date=gte.${ws}&exam_date=lte.${gun(13)}`).catch(() => []),
+      rest(`controls?select=weekly_mini&student_id=eq.${sid()}`).catch(() => [])]);
+    const mm = masteryMap(st.all), t0 = today();
+    // Boş günler: geçmiş gün, görevi olan gün ve cuma denemesinin geleceği cuma atlanır
+    const bos = okul.filter((i) => gun(i) >= t0 && !existing.some((t) => t.due_date === gun(i)) && !(i === 4 && ctl[0]?.weekly_mini !== false));
+    if (!bos.length) return toast("Kalan okul günlerinin hepsinde görev var; yeni görev eklenmedi.", true);
+    const bitti = new Set(gecmis.concat(existing).filter((t) => t.p?.status === "bitti").map((t) => t.kind + ":" + t.outcome_code));
+    const varMi = (k) => existing.some((t) => t.outcome_code === k);
+    const sub = (k) => outcome(k)?.subject;
+    const gorev = (k) => {  // konunun sıradaki adımı; ikisi de bittiyse null
+      const r = S.data.ready[k]; if (!r || varMi(k)) return null;
+      if (!bitti.has("konu:" + k) && (st.by[k]?.n || 0) < 6) return { kind: "konu", subject: sub(k), outcome_code: k, duration_min: Math.min(25, r.sure_dk) };
+      if (!bitti.has("test:" + k) && (st.by[k]?.n || 0) < 6) return { kind: "test", subject: sub(k), outcome_code: k, duration_min: 15, question_count: Math.min(8, r.soru) };
+      return null;
+    };
+    const buHafta = schoolWeek(ws).flatMap((s) => s.codes), gecenHafta = schoolWeek(ymd(addDays(parseYmd(ws), -7))).flatMap((s) => s.codes);
+    const aday = [];
+    const ekle = (g) => { if (g && !aday.some((x) => x.outcome_code === g.outcome_code)) aday.push(g); };
+    exams.flatMap((e) => e.outcome_codes || []).forEach((k) => ekle(gorev(k) || (S.data.ready[k] && !varMi(k) ? { kind: "test", subject: sub(k), outcome_code: k, duration_min: 15, question_count: 8, note: "Yazılı hazırlığı" } : null)));
+    gecenHafta.concat(buHafta).filter((k) => bitti.has("konu:" + k)).forEach((k) => ekle(gorev(k)));
+    const zayif = Object.entries(mm).filter(([k, m]) => m < 60 && S.data.ready[k] && (st.by[k]?.n || 0) >= 4 && !varMi(k)).sort((a, b) => a[1] - b[1])[0];
+    if (zayif) ekle({ kind: "tekrar", subject: sub(zayif[0]), outcome_code: zayif[0], duration_min: 20, note: `Zayıf konu tekrarı (hâkimiyet %${zayif[1]})` });
+    const SIRA = ["matematik", "fen", "turkce", "sosyal", "inkilap", "ingilizce", "din"], son14 = ymd(addDays(parseYmd(ws), -14));
+    const sayi = (s) => gecmis.filter((t) => t.subject === s && t.due_date >= son14).length + aday.filter((x) => x.subject === s).length;
+    const dersler = SIRA.map((s) => [s, buHafta.filter((k) => sub(k) === s)]).filter(([, ks]) => ks.length).sort((a, b) => sayi(a[0]) - sayi(b[0]) || SIRA.indexOf(a[0]) - SIRA.indexOf(b[0]));
+    for (let n = 0; n < 3; n++) for (const [, ks] of dersler) if (ks[n]) ekle(gorev(ks[n]));  // önce her dersten bir konu
+    if (!aday.length) return toast("Bu haftanın konuları tamam; eklenecek yeni görev yok.", true);
+    const rows = bos.slice(0, aday.length).map((i, n) => ({ ...aday[n], d: i }));
+    if (!confirm(`${rows.length} görev eklenecek (günde 1):\n${rows.map((r) => `${parseYmd(gun(r.d)).toLocaleDateString("tr-TR", { weekday: "short" })}: ${subjName(r.subject)}, ${S.data.ready[r.outcome_code].baslik} (${{ konu: "konu", test: "test", tekrar: "tekrar" }[r.kind]})`).join("\n")}\nDevam?`)) return;
     const planId = await ensurePlan(ws);
-    const slot = {};
-    existing.forEach((t) => (slot[t.due_date] = Math.max(slot[t.due_date] ?? -1, t.slot_order)));
-    const body = rows.map(({ d, ...t }) => {
-      const due = ymd(addDays(parseYmd(ws), d));
-      slot[due] = (slot[due] ?? -1) + 1;
-      return { plan_id: planId, student_id: sid(), due_date: due, slot_order: slot[due], created_by: S.me.id, question_count: null, note: null, ...t, subject: t.subject || "matematik" };
-    });
+    const body = rows.map(({ d, ...t }) => ({ plan_id: planId, student_id: sid(), due_date: gun(d), slot_order: 0, created_by: S.me.id, question_count: null, note: null, ...t }));
     await rest("tasks", { method: "POST", body, prefer: "return=minimal" });
     toast(`${body.length} görev eklendi`);
     render();
@@ -1550,6 +1539,7 @@
     draw();
   }
   const YENI = [
+    { v: 5, t: "23 Aralık", m: ["Akıllı plan artık günde en fazla 1 görev veriyor: önce konu anlatımı, o bitince testi. Yazılısı yaklaşan konular öne geçer.", "Türkçe ve İngilizce de akıllı plana girdi.", "Eklemeden önce hangi gün ne geleceğini gösterir."] },
     { v: 4, t: "23 Aralık", m: ["Oğlunun Bugün ekranında tek düğmeyle başlayan “Bugünün 10 dakikası” var: okulda o hafta işlenen iki konudan 3 hatırlatma ve 6 soru. Yaptığı günler Özet'te görünür."] },
     { v: 3, t: "23 Aralık", m: ["Dersler › 8. sınıf: konular, oğlunun 2027-2028'de göreceği yeni programa (Maarif Modeli) göre yeniden düzenlendi. İngilizce o yıl da eski programda kalıyor.", "Yeni programda olmayan konular “Ek konular” başlığında duruyor; denemelere girmez.", "8. sınıfa 6 yeni ders eklendi."] },
     { v: 2, t: "23 Aralık", m: ["Özet: haftalık sohbet önerisi ve MEB okul takvimi; tatil modu tek dokunuşla ayarlanır.", "Akıllı plan tatil günlerine görev koymaz; Program'da tatiller yazar.", "Okul › ödevler: oğlunun eklediği ödev fotoğrafı görünür.", "Özet: aylık meydan okumalar. Rapor › Analiz: en verimli saatler."] },
